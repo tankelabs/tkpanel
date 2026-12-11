@@ -1,0 +1,292 @@
+// TKPanel · agente de host v0.4
+// Ejecuta verbos cerrados sobre contenedores Docker del host a través de un proxy
+// de socket con lista blanca. No recibe comandos, no usa shell y no toca su propio
+// contenedor. Compilado a binario único: sin dependencias en el host.
+//
+//   tkpanel-agent --config /etc/tkpanel/agent.json
+//   tkpanel-agent --version
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const VERSION = '0.4.1';
+const VENTANA_MS = 30000;
+const MAX_CUERPO = 8 * 1024;
+const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'deploy', 'backup', 'restore']);
+const NO_IMPLEMENTADOS = new Set(['deploy', 'backup', 'restore']);
+
+const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
+
+if (process.argv.includes('--version')) { console.log('tkpanel-agent ' + VERSION); process.exit(0); }
+
+const RUTA_CONFIG = arg('--config', '/etc/tkpanel/agent.json');
+let cfg;
+try {
+  cfg = JSON.parse(fs.readFileSync(RUTA_CONFIG, 'utf8'));
+} catch (e) {
+  console.error('no se pudo leer la configuración en ' + RUTA_CONFIG + ': ' + e.message);
+  process.exit(2);
+}
+
+const BIND = cfg.bind || '0.0.0.0';
+const PUERTO = Number(cfg.puerto || 8791);
+const DOCKER = cfg.dockerUrl || 'http://127.0.0.1:2375';
+const AUDITORIA = cfg.auditoria || '/var/log/tkpanel/auditoria.jsonl';
+const PROTEGIDAS = new Set(cfg.protegidas || ['hermes-agent']);
+const APPS = new Map((cfg.apps || []).map((a) => [a.id, a]));
+
+// El secreto llega por LoadCredential de systemd (lo lee systemd como root y lo
+// deja en un directorio privado del servicio). Si no hay credencial, se usa la ruta.
+const SECRETO = (() => {
+  const porCredencial = process.env.CREDENTIALS_DIRECTORY
+    ? path.join(process.env.CREDENTIALS_DIRECTORY, 'secret')
+    : null;
+  for (const ruta of [porCredencial, cfg.secretFile || '/etc/tkpanel/secret']) {
+    if (!ruta) continue;
+    try {
+      const v = fs.readFileSync(ruta, 'utf8').trim();
+      if (v) return v;
+    } catch {}
+  }
+  return '';
+})();
+
+const nonces = new Map();
+
+function auditar(verbo, app, resultado, detalle, origen) {
+  const linea = JSON.stringify({ ts: Date.now(), verbo, app, resultado, detalle, origen }) + '\n';
+  try { fs.appendFileSync(AUDITORIA, linea); } catch {}
+  if (cfg.verbose) process.stdout.write(linea);
+}
+
+const responder = (res, codigo, cuerpo) => {
+  const texto = JSON.stringify(cuerpo);
+  res.writeHead(codigo, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(texto)
+  });
+  res.end(texto);
+};
+
+// ---------- Docker por el proxy ----------
+async function docker(ruta, opciones = {}) {
+  const r = await fetch(DOCKER + ruta, { ...opciones, signal: AbortSignal.timeout(8000) });
+  const texto = await r.text();
+  let json = null;
+  try { json = texto ? JSON.parse(texto) : null; } catch { json = texto; }
+  if (!r.ok && r.status !== 304) {
+    const motivo = (json && json.message) || ('HTTP ' + r.status);
+    const e = new Error(motivo);
+    e.codigo = r.status;
+    throw e;
+  }
+  return json;
+}
+
+async function contenedor(app) {
+  if (!app.contenedor) throw Object.assign(new Error('la app no tiene contenedor declarado'), { codigo: 409 });
+  if (PROTEGIDAS.has(app.contenedor)) throw Object.assign(new Error('contenedor protegido'), { codigo: 409 });
+  return docker('/containers/' + encodeURIComponent(app.contenedor) + '/json');
+}
+
+// Prevuelo: antes de tocar un contenedor se comprueba que sus montajes siguen
+// siendo válidos. Docker recrea el montaje al arrancar y, si la fuente ya no
+// existe, crea un directorio con ese nombre y el arranque falla dejando la app
+// caída. Mejor negarse antes que tumbar el servicio.
+function prevuelo(c) {
+  const problemas = [];
+  for (const m of c.Mounts || []) {
+    if (m.Type !== 'bind') continue;
+    let st;
+    try {
+      st = fs.statSync(m.Source);
+    } catch {
+      problemas.push(`la fuente ${m.Source} ya no existe`);
+      continue;
+    }
+    if (st.isDirectory() && /\.[a-z0-9]{2,6}$/i.test(m.Destination)) {
+      problemas.push(`${m.Source} es un directorio pero se monta en ${m.Destination}, que es un archivo`);
+    }
+  }
+  return problemas;
+}
+
+async function accion(app, verbo) {
+  const c = await contenedor(app);
+  const problemas = prevuelo(c);
+  if (problemas.length) {
+    throw Object.assign(
+      new Error('no se puede actuar: ' + problemas.join('; ')),
+      { codigo: 409 }
+    );
+  }
+  const mapa = { up: 'start', down: 'stop', restart: 'restart' };
+  await docker('/containers/' + encodeURIComponent(app.contenedor) + '/' + mapa[verbo], { method: 'POST' });
+}
+
+// ---------- Verbos ----------
+async function ejecutar(verbo, datos) {
+  const app = APPS.get(datos.app);
+
+  if (verbo === 'ps') {
+    const c = await contenedor(app);
+    const st = c.State || {};
+    return {
+      ok: true, app: app.id, contenedor: app.contenedor,
+      running: !!st.Running, estado: st.Status,
+      desde: st.StartedAt, reinicios: c.RestartCount || 0,
+      imagen: c.Config && c.Config.Image,
+      prevuelo: prevuelo(c)
+    };
+  }
+
+  if (verbo === 'health') {
+    if (!app.probe) return { ok: true, app: app.id, healthy: null, detalle: 'sin sonda declarada' };
+    const t0 = Date.now();
+    try {
+      const r = await fetch(app.probe, { signal: AbortSignal.timeout(2500), redirect: 'manual' });
+      await r.text().catch(() => '');
+      return { ok: true, app: app.id, healthy: r.status < 400, status: r.status, ms: Date.now() - t0 };
+    } catch (e) {
+      return { ok: true, app: app.id, healthy: false, status: null, ms: Date.now() - t0, detalle: e.name === 'TimeoutError' ? 'tiempo agotado' : 'no conecta' };
+    }
+  }
+
+  if (verbo === 'logs') {
+    await contenedor(app);
+    const n = datos.lines === undefined ? 50 : datos.lines;
+    const r = await fetch(DOCKER + '/containers/' + encodeURIComponent(app.contenedor) + `/logs?stdout=1&stderr=1&tail=${n}&timestamps=1`,
+      { signal: AbortSignal.timeout(8000) });
+    const crudo = Buffer.from(await r.arrayBuffer());
+    // La API de Docker entrega un flujo multiplexado: cabecera de 8 bytes por bloque.
+    const lineas = [];
+    let i = 0;
+    while (i + 8 <= crudo.length) {
+      const tam = crudo.readUInt32BE(i + 4);
+      const cuerpo = crudo.subarray(i + 8, i + 8 + tam).toString('utf8');
+      for (const l of cuerpo.split('\n')) if (l.trim()) lineas.push(l);
+      i += 8 + tam;
+    }
+    const salida = lineas.length ? lineas : crudo.toString('utf8').split('\n').filter((l) => l.trim());
+    return { ok: true, app: app.id, contenedor: app.contenedor, lines: salida.slice(-n) };
+  }
+
+  if (NO_IMPLEMENTADOS.has(verbo)) {
+    return { ok: false, error: 'verbo no implementado en la v0.4', verbo };
+  }
+
+  const t0 = Date.now();
+  await accion(app, verbo);
+  return { ok: true, app: app.id, action: verbo, ms: Date.now() - t0 };
+}
+
+// ---------- Seguridad ----------
+function firmaValida(req, cuerpo) {
+  const ts = Number(req.headers['x-tk-timestamp']);
+  const nonce = String(req.headers['x-tk-nonce'] || '');
+  const firma = String(req.headers['x-tk-signature'] || '');
+  if (!SECRETO) return { ok: false, motivo: 'el agente no tiene secreto configurado' };
+  if (!Number.isFinite(ts) || !nonce || !firma) return { ok: false, motivo: 'firma incompleta' };
+  if (Math.abs(Date.now() - ts) > VENTANA_MS) return { ok: false, motivo: 'marca de tiempo fuera de ventana' };
+  if (!/^[a-f0-9]{16,64}$/.test(nonce)) return { ok: false, motivo: 'nonce inválido' };
+  const esperado = crypto.createHmac('sha256', SECRETO).update(`${ts}.${nonce}.${cuerpo}`).digest('hex');
+  const a = Buffer.from(firma, 'hex');
+  const b = Buffer.from(esperado, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { ok: false, motivo: 'firma no coincide' };
+  const ya = nonces.get(nonce);
+  if (ya) return { ok: false, motivo: 'nonce repetido' };
+  nonces.set(nonce, ts);
+  const limite = Date.now() - 120000;
+  for (const [k, v] of nonces) if (v < limite) nonces.delete(k);
+  return { ok: true };
+}
+
+function validar(verbo, datos) {
+  if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return 'cuerpo inválido';
+  if (typeof datos.app !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(datos.app)) return 'app inválida';
+  if (!APPS.has(datos.app)) return 'app desconocida';
+  if (verbo === 'logs') {
+    const n = datos.lines === undefined ? 50 : datos.lines;
+    if (!Number.isInteger(n) || n < 1 || n > 500) return 'lines fuera de rango (1–500)';
+  }
+  if (verbo === 'deploy' && (typeof datos.version !== 'string' || !/^[0-9][0-9a-zA-Z.\-]{0,19}$/.test(datos.version))) return 'versión inválida';
+  if (verbo === 'restore' && (typeof datos.backup_id !== 'string' || !/^bk-[0-9]{8}-[0-9]{4}$/.test(datos.backup_id))) return 'backup_id inválido';
+  return null;
+}
+
+// ---------- Servidor ----------
+const servidor = http.createServer((req, res) => {
+  const origen = (req.socket.remoteAddress || '').replace('::ffff:', '');
+
+  if (req.method === 'GET' && req.url === '/api/v1/estado') {
+    return responder(res, 200, {
+      ok: true, agente: 'tkpanel-agent', version: VERSION, modo: 'real',
+      bind: BIND + ':' + PUERTO, docker: DOCKER,
+      apps: [...APPS.keys()], verbos: [...VERBOS], noImplementados: [...NO_IMPLEMENTADOS]
+    });
+  }
+
+  if (req.method === 'GET' && req.url === '/api/v1/auditoria') {
+    let filas = [];
+    try {
+      const texto = fs.readFileSync(AUDITORIA, 'utf8').trim().split('\n').slice(-40);
+      filas = texto.map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean).reverse();
+    } catch {}
+    return responder(res, 200, { ok: true, filas });
+  }
+
+  if (req.method !== 'POST') return responder(res, 405, { ok: false, error: 'método no permitido' });
+
+  let cuerpo = '';
+  let excedido = false;
+  req.on('data', (t) => {
+    if (excedido) return;
+    cuerpo += t;
+    if (cuerpo.length > MAX_CUERPO) { excedido = true; cuerpo = ''; }
+  });
+  req.on('end', async () => {
+    if (excedido) { auditar(null, null, 'rechazo', 'cuerpo demasiado grande', origen); return responder(res, 413, { ok: false, error: 'cuerpo demasiado grande' }); }
+
+    const verbo = (req.url || '').replace(/^\/api\/v1\//, '').split('?')[0];
+    if (!VERBOS.has(verbo)) { auditar(verbo, null, 'rechazo', 'verbo no permitido', origen); return responder(res, 400, { ok: false, error: 'verbo no permitido' }); }
+
+    const firma = firmaValida(req, cuerpo);
+    if (!firma.ok) { auditar(verbo, null, 'rechazo', firma.motivo, origen); return responder(res, 401, { ok: false, error: firma.motivo }); }
+
+    let datos;
+    try { datos = JSON.parse(cuerpo || '{}'); } catch { auditar(verbo, null, 'rechazo', 'JSON inválido', origen); return responder(res, 400, { ok: false, error: 'JSON inválido' }); }
+
+    const problema = validar(verbo, datos);
+    if (problema) { auditar(verbo, datos && datos.app, 'rechazo', problema, origen); return responder(res, problema === 'app desconocida' ? 404 : 400, { ok: false, error: problema }); }
+
+    try {
+      const salida = await ejecutar(verbo, datos);
+      const rechazado = salida.ok === false;
+      auditar(verbo, datos.app, rechazado ? 'rechazo' : 'ok', rechazado ? salida.error : (salida.detalle || (salida.ms ? salida.ms + ' ms' : 'hecho')), origen);
+      return responder(res, rechazado ? 501 : 200, salida);
+    } catch (e) {
+      const codigo = e.codigo && e.codigo >= 400 && e.codigo < 600 ? e.codigo : 500;
+      auditar(verbo, datos.app, 'error', e.message, origen);
+      return responder(res, codigo, { ok: false, error: e.message });
+    }
+  });
+});
+
+servidor.on('error', (e) => {
+  if (e.code === 'EADDRNOTAVAIL') {
+    console.error(`no puedo escuchar en ${BIND}: esa IP no existe en este host.`);
+    console.error('Revisa cfg.bind: debe ser la puerta de enlace de la red de Docker (ip -4 addr show docker0).');
+  } else if (e.code === 'EADDRINUSE') {
+    console.error(`el puerto ${PUERTO} ya está ocupado en ${BIND}.`);
+  } else {
+    console.error('error del servidor: ' + e.message);
+  }
+  process.exit(3);
+});
+
+servidor.listen(PUERTO, BIND, () => {
+  console.log(`tkpanel-agent ${VERSION} escuchando en ${BIND}:${PUERTO} · docker ${DOCKER} · ${APPS.size} app(s)`);
+  if (!SECRETO) console.error('AVISO: sin secreto en ' + (cfg.secretFile || '/etc/tkpanel/secret') + ' todas las peticiones se rechazan');
+});

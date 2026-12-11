@@ -69,7 +69,7 @@ function metricas() {
 
   let disco = null;
   try {
-    const st = fs.statfsSync('/opt/data');
+    const st = fs.statfsSync(DIR);
     const total = st.blocks * st.bsize;
     const libre = st.bavail * st.bsize;
     disco = { total, usado: total - libre, libre, pct: Math.round(((total - libre) / total) * 100) };

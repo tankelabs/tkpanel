@@ -6,7 +6,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const estado = { datos: null, filtro: 'todas', q: '', abierta: null, vista: 'panel' };
+const estado = { datos: null, filtro: 'todas', q: '', abierta: null, vista: 'panel', hoja: null, agente: false };
 
 const NEGOCIOS = {
   privado: 'Privado', proyectos: 'Proyectos', bodega: 'Bodega',
@@ -61,6 +61,7 @@ function tarjeta(a) {
   const detalle = estado.abierta === a.id ? `
     <div class="det">
       <div><span>tipo</span><span>${esc(a.tipo)} · ${esc(a.origen)}</span></div>
+      <div><span>abre</span><span>${esc(a.abrir || '—')}</span></div>
       <div><span>sonda</span><span>${esc(a.probe)}</span></div>
       <div><span>responde</span><span>${a.codigo ? 'HTTP ' + a.codigo + ' · ' + bytes(a.bytes) : esc(a.error || '—')}</span></div>
       <div><span>título</span><span>${esc(a.titulo || '—')}</span></div>
@@ -81,6 +82,7 @@ function tarjeta(a) {
     <div class="acts">
       ${a.abrir ? `<a class="btn pri" href="${esc(a.abrir)}">Abrir</a>` : `<span class="btn" title="Sin ruta publicada">Sin ruta</span>`}
       <button class="btn" data-det="${esc(a.id)}">Detalle</button>
+      <button class="btn" data-accion="${esc(a.id)}">Acción</button>
     </div>
     ${detalle}
   </article>`;
@@ -205,13 +207,81 @@ async function cargar() {
   }
 }
 
+
+// Cursos: se leen del manifiesto que publica Trail. Si no hay, se dice.
+async function cargarCursos() {
+  const nota = $('#curso-nota');
+  const lista = $('#lista-cursos');
+  const n = $('#n-cursos');
+  if (!lista) return;
+  try {
+    const r = await fetch('/trail/cursos.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error('sin manifiesto de cursos');
+    const { cursos = [] } = await r.json();
+    n.textContent = cursos.length;
+    if (!cursos.length) {
+      nota.textContent = 'Todavía no hay ningún tablero en modo curso.';
+      nota.hidden = false;
+      lista.innerHTML = '';
+      return;
+    }
+    nota.hidden = true;
+    estado.cursos = cursos;
+    lista.innerHTML = cursos.map((c) => {
+      const k = encodeURIComponent(c.key);
+      return '<a class="enlace" data-curso="' + k + '" href="/trail/?board=' + k + '&view=curso">' +
+        '<b>' + esc(c.title) + '</b>' +
+        '<span>' + c.modulos + ' módulos · ' + c.practicas + ' prácticas · ' +
+        (c.laboratorios || 0) + ' laboratorios · ' + c.pct + '% hecho</span>' +
+        '<i class="barra"><u style="width:' + Math.max(0, Math.min(100, c.pct)) + '%"></u></i>' +
+        '</a>';
+    }).join('');
+  } catch (e) {
+    n.textContent = '—';
+    nota.hidden = false;
+    nota.textContent = 'No pude leer los cursos: ' + e.message + '.';
+    lista.innerHTML = '';
+  }
+}
+
+
+// Abre el curso aquí mismo: el dibujo lo pone /trail/curso.js, el mismo que usa Trail.
+function abrirCurso(key) {
+  const caja = $('#curso-detalle');
+  const c = (estado.cursos || []).find((x) => x.key === key);
+  if (!caja || !c) return;
+  if (!window.Curso) {
+    // Sin el motor compartido no se navega en silencio: se dice qué falta.
+    caja.hidden = false;
+    caja.textContent = 'No cargó el visor de cursos (/trail/curso.js). Recarga con Ctrl+Shift+R.';
+    return;
+  }
+  caja.hidden = false;
+  Curso.pintar(caja, c, { etiqueta: 'Curso' });
+  const pie = document.createElement('p');
+  pie.className = 'curso-pie';
+  const a = document.createElement('a');
+  a.href = '/trail/?board=' + encodeURIComponent(key) + '&view=curso';
+  a.textContent = 'Editar este curso en Trail';
+  pie.appendChild(a);
+  caja.appendChild(pie);
+  caja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 // --- eventos de interfaz ---
 document.addEventListener('click', (ev) => {
   const nav = ev.target.closest('[data-vista]');
   if (nav) {
     estado.vista = nav.dataset.vista;
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b === nav));
-    for (const v of ['panel', 'registro', 'acerca']) $('#' + v).hidden = v !== estado.vista;
+    for (const v of ['panel', 'registro', 'enlaces', 'acerca']) $('#' + v).hidden = v !== estado.vista;
+    if (estado.vista === 'enlaces') cargarCursos();
+    return;
+  }
+  const curso = ev.target.closest('[data-curso]');
+  if (curso) {
+    ev.preventDefault();
+    abrirCurso(curso.dataset.curso);
     return;
   }
   const chip = ev.target.closest('[data-f]');
@@ -236,5 +306,139 @@ $('#q')?.addEventListener('input', (ev) => {
   pintarGrid();
 });
 
+// ---------- acciones (hoja inferior) ----------
+const ACCIONES = [
+  { v: 'ps', t: 'Estado', d: 'proceso y memoria' },
+  { v: 'logs', t: 'Registros', d: 'últimas 50 líneas' },
+  { v: 'restart', t: 'Reiniciar', d: 'para y arranca' },
+  { v: 'up', t: 'Iniciar', d: 'vuelve a servir' },
+  { v: 'down', t: 'Detener', d: 'deja de servir', peligro: true },
+  { v: 'backup', t: 'Copiar', d: 'copia de seguridad' }
+];
+const PELIGRO = new Set(['restart', 'down', 'backup']);
+
+const appPorId = (id) => (estado.datos?.apps || []).find((a) => a.id === id);
+const puedeActuar = (app) => estado.agente === true && !!app && app.gestion === 'host';
+
+async function post(verbo, datos) {
+  const r = await fetch('/api/tkpanel/' + verbo, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(datos)
+  });
+  const json = await r.json().catch(() => ({ ok: false, error: 'respuesta ilegible' }));
+  return { codigo: r.status, json };
+}
+
+function abrirHoja(id) {
+  const a = appPorId(id);
+  if (!a) return;
+  estado.hoja = id;
+  const h = $('#hoja');
+  h.hidden = false;
+  $('#hoja-titulo').textContent = a.nombre;
+  const permiso = puedeActuar(a);
+  const detalleAgente = permiso ? 'acciones reales'
+    : (a.gestion !== 'host' ? 'solo lectura' : (estado.agente === 'sin-sesion' ? 'sesión cerrada' : 'sin agente en este servidor'));
+  $('#hoja-cuerpo').innerHTML = `
+    <div class="sub2">${esc(a.tipo)} · ${esc(a.acceso)} · ${esc(detalleAgente)}</div>
+    <div class="acc">
+      ${ACCIONES.map((x) => `<button data-ejecutar="${x.v}" class="${x.peligro ? 'peligro' : ''}"
+        ${permiso ? '' : 'disabled'}>${x.t}<small>${x.d}</small></button>`).join('')}
+    </div>
+    <div id="hoja-estado"></div>`;
+  if (a.gestion !== 'host') {
+    $('#hoja-estado').innerHTML = `<div class="confirma">Esta app vive <b>dentro del contenedor de Hermes</b>.
+      El agente del host no la puede tocar: aquí solo se lee su estado.</div>`;
+  } else if (estado.agente === 'sin-sesion') {
+    $('#hoja-estado').innerHTML = `<div class="confirma"><b>Tu sesión del panel está cerrada.</b>
+      Vuelve a entrar para poder actuar: <a href="/">entrar al panel</a>.</div>`;
+  } else if (!permiso) {
+    $('#hoja-estado').innerHTML = `<div class="confirma">El agente v0.4 no está instalado en este servidor.
+      Estas acciones no se pueden ejecutar desde aquí.</div>`;
+  }
+}
+
+function cerrarHoja() {
+  $('#hoja').hidden = true;
+  estado.hoja = null;
+}
+
+function pedirConfirmacion(verbo) {
+  const a = appPorId(estado.hoja);
+  const nombre = ACCIONES.find((x) => x.v === verbo)?.t || verbo;
+  $('#hoja-estado').innerHTML = `<div class="confirma">
+      <b>¿${esc(nombre)} «${esc(a.nombre)}»?</b><br>
+      ${verbo === 'down' ? 'La app dejará de responder hasta que la inicies.' : ''}
+      ${verbo === 'restart' ? 'Habrá unos segundos sin servicio.' : ''}
+      ${verbo === 'backup' ? 'Se escribirá una copia nueva en el destino de la app.' : ''}
+      <div class="fila"><button class="si" data-confirmar="${verbo}">Sí, ${esc(nombre.toLowerCase())}</button>
+      <button data-cancelar="1">Cancelar</button></div>
+    </div>`;
+}
+
+async function ejecutar(verbo) {
+  const id = estado.hoja;
+  const nombre = ACCIONES.find((x) => x.v === verbo)?.t || verbo;
+  $('#hoja-estado').innerHTML = `<div class="res">Ejecutando ${esc(nombre.toLowerCase())}…</div>`;
+  try {
+    const { codigo, json } = await post(verbo, { app: id, lines: verbo === 'logs' ? 50 : undefined });
+    const cuerpo = verbo === 'logs' && Array.isArray(json.lines)
+      ? json.lines.join('\n')
+      : Object.entries(json).filter(([k]) => k !== 'ok').map(([k, v]) => k + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v)).join('\n');
+    const clase = codigo < 400 && json.ok ? 'ok' : 'err';
+    $('#hoja-estado').innerHTML = `<div class="res ${clase}">HTTP ${codigo}${json.simulado ? ' · simulado' : ''}\n${esc(cuerpo)}</div>`;
+  } catch {
+    $('#hoja-estado').innerHTML = `<div class="res err">No se pudo hablar con el agente.</div>`;
+  }
+  refrescarAcciones();
+}
+
+async function refrescarAcciones() {
+  try {
+    const r = await fetch('/api/tkpanel/auditoria', { cache: 'no-store', credentials: 'same-origin' });
+    if (r.status === 401) {
+      estado.agente = 'sin-sesion';
+      $('#estado-agente').textContent = 'sin sesión';
+      $('#acciones').innerHTML = '<div class="pend">La sesión del panel está cerrada. <a href="/">Entra al panel</a> para ver y ejecutar acciones.</div>';
+      return;
+    }
+    if (!r.ok) throw new Error('sin agente');
+    const { filas } = await r.json();
+    estado.agente = true;
+    $('#estado-agente').textContent = 'conectado';
+    $('#acciones').innerHTML = filas.length ? filas.slice(0, 6).map((f) => `<div class="act2">
+        <time>${esc(new Date(f.ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))}</time>
+        <div><b>${esc(f.verbo || '—')}</b> ${esc(f.app || '')}
+          <div class="${f.resultado === 'ok' ? 'r' : 'r no'}">${esc(f.resultado)}${f.detalle ? ' · ' + esc(f.detalle) : ''}</div></div>
+        <span class="ml">${esc((f.origen || '').replace('::ffff:', ''))}</span></div>`).join('')
+      : '<div class="pend">Sin acciones todavía.</div>';
+  } catch {
+    estado.agente = false;
+    $('#estado-agente').textContent = 'sin agente';
+    $('#acciones').innerHTML = '<div class="pend">El agente v0.4 no está conectado en este servidor. Las tarjetas siguen funcionando en solo lectura.</div>';
+  }
+}
+
+document.addEventListener('click', (ev) => {
+  const acc = ev.target.closest('[data-accion]');
+  if (acc) { abrirHoja(acc.dataset.accion); return; }
+  if (ev.target.closest('#hoja-cerrar')) { cerrarHoja(); return; }
+  if (ev.target.id === 'hoja') { cerrarHoja(); return; }
+  const ejec = ev.target.closest('[data-ejecutar]');
+  if (ejec) {
+    const v = ejec.dataset.ejecutar;
+    if (PELIGRO.has(v)) pedirConfirmacion(v); else ejecutar(v);
+    return;
+  }
+  const conf = ev.target.closest('[data-confirmar]');
+  if (conf) { ejecutar(conf.dataset.confirmar); return; }
+  if (ev.target.closest('[data-cancelar]')) { $('#hoja-estado').innerHTML = ''; return; }
+});
+
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarHoja(); });
+
 cargar();
+refrescarAcciones();
 setInterval(cargar, 15000);
+setInterval(refrescarAcciones, 20000);

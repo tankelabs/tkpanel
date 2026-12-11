@@ -10,7 +10,7 @@ Inventario, sondeos, métricas, registro e interfaz móvil. Solo lectura.
 **Terminado cuando:** el panel abre desde el móvil, todas las apps declaradas tienen un estado
 verificado y ninguna acción puede modificar el servidor.
 
-## v0.4 — Operador
+## v0.4 — Operador ✅
 
 - Agente en el host como servicio de systemd, escuchando solo en loopback.
 - Verbos cerrados: `ps`, `health`, `logs`, `up`, `down`, `restart`, `deploy`, `backup`.

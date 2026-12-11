@@ -3,6 +3,30 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.4.1] — 2026-12-11
+
+### Añadido
+
+- Prevuelo de montajes: antes de arrancar, parar o reiniciar se comprueba que las fuentes
+  bind del contenedor existan y sean del tipo correcto. Si no, el agente responde 409 y no
+  toca el servicio. `ps` devuelve la lista de problemas.
+- `CAP_DAC_READ_SEARCH` en la unidad de systemd para poder comprobar rutas de otro usuario,
+  sin conceder escritura.
+
+## [0.4.0] — 2026-12-11
+
+### Añadido
+
+- Agente de host como binario único (Node SEA), sin dependencias en el servidor.
+- Nueve verbos cerrados con esquema estricto; `deploy`, `backup` y `restore` responden 501.
+- Firma HMAC-SHA256 con ventana de 30 s y antirreproducción por nonce.
+- Auditoría en JSONL con hora, verbo, app, resultado y origen.
+- `docker-socket-proxy` con lista blanca: sin `exec`, sin imágenes, sin volúmenes y sin borrado.
+- Acciones en la interfaz con confirmación y resultado real; cada app declara si el agente la
+  puede gestionar.
+- Puente firmado en el panel con descubrimiento de la IP del host en la red de Docker.
+- El secreto se entrega al servicio con `LoadCredential` de systemd.
+
 ## [0.1.0] — 2026-12-11
 
 Primera versión pública: **Espejo**, de solo lectura.
@@ -10,13 +34,7 @@ Primera versión pública: **Espejo**, de solo lectura.
 ### Añadido
 
 - Catálogo declarativo `catalogo.json` con apps, negocios, puertos y puntos de salud.
-- Agente de sondeo HTTP cada 30 s con latencia, código y tamaño reales.
-- Métricas del servidor desde `/proc` y `statfs`: CPU, RAM, carga, disco y uptime.
-- Historial de sondeos y eventos en SQLite (`node:sqlite`, sin dependencias).
+- Agente de sondeo con latencia, código y tamaño reales.
+- Métricas del servidor desde `/proc` y `statfs`.
+- Historial de sondeos y eventos en SQLite (`node:sqlite`).
 - Interfaz móvil primero, sin build step y compatible con CSP estricta.
-- Vistas de panel, registro y detalle por aplicación; filtros y búsqueda.
-- Estado explícito **sin agente** para lo que la v0.1 no puede comprobar.
-
-### Notas
-
-- No ejecuta acciones ni accede al demonio de Docker a propósito.

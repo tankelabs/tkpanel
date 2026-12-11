@@ -1,0 +1,43 @@
+# Proxy de socket con lista blanca para tkpanel-agent.
+# El agente habla con ESTE proxy, nunca con /var/run/docker.sock.
+# Permitido: inspeccionar contenedores, leer registros y arrancar/parar/reiniciar.
+# Prohibido: exec, imágenes, volúmenes, redes, construcción y BORRADO de contenedores.
+services:
+  tkpanel-dockerproxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: tkpanel-dockerproxy
+    restart: unless-stopped
+
+    environment:
+      - CONTAINERS=1
+      - POST=1
+      - LOGS=1
+      - ALLOW_START=1
+      - ALLOW_STOP=1
+      - ALLOW_RESTARTS=1
+      - EXEC=0
+      - DELETE=0
+      - IMAGES=0
+      - VOLUMES=0
+      - NETWORKS=0
+      - BUILD=0
+      - COMMIT=0
+      - SWARM=0
+      - SYSTEM=0
+      - AUTH=0
+      - SECRETS=0
+      - CONFIGS=0
+      - PLUGINS=0
+      - SESSION=0
+      - TASKS=0
+
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+    # Solo en el loopback del host: ni la red del contenedor ni Internet lo ven.
+    ports:
+      - "127.0.0.1:2375:2375"
+
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m

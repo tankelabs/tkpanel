@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TKPanel · Mi VPS</title>
-<link rel="stylesheet" href="app.css">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%233ddc97%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2241%22%20font-family%3D%22-apple-system%2CSegoe%20UI%2CRoboto%2CHelvetica%2CArial%2Csans-serif%22%20font-size%3D%2226%22%20font-weight%3D%22700%22%20fill%3D%22%23111111%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-1%22%3ETK%3C%2Ftext%3E%3C%2Fsvg%3E">
+<link rel="stylesheet" href="/trail/curso.css?v=20261211c">
+<link rel="stylesheet" href="app.css?v=20261211c">
 </head>
 <body>
 
@@ -13,6 +15,7 @@
   <nav class="nav">
     <button data-vista="panel" class="on">Panel</button>
     <button data-vista="registro">Registro</button>
+    <button data-vista="enlaces">Enlaces</button>
     <button data-vista="acerca">Acerca</button>
   </nav>
   <div class="spacer"></div>
@@ -51,11 +54,15 @@
         <div id="negocios"></div>
       </div>
       <div class="box">
-        <h3>Qué falta <span>v0.4</span></h3>
+        <h3>Acciones <span id="estado-agente">sin agente</span></h3>
+        <div id="acciones"><div class="pend">Aquí aparecerá lo que se ejecute y lo que se rechace.</div></div>
+      </div>
+      <div class="box">
+        <h3>Alcance <span>v0.4</span></h3>
         <div class="pend">
-          <b>Acciones</b> (iniciar, detener, reiniciar) necesitan el agente en el host.
-          <br><b>Registros</b> de cada app, igual.
-          <br>Hoy esta versión solo <b>lee y comprueba</b>: no puede romper nada.
+          <b>Acciones reales</b> sobre contenedores Docker del host, firmadas y auditadas.
+          <br>Las apps que viven dentro del contenedor de Hermes siguen en solo lectura.
+          <br><b>Copias</b> y <b>despliegues</b> llegan en la v1.0.
         </div>
       </div>
     </aside>
@@ -76,6 +83,28 @@
     <table class="tabla"><thead>
       <tr><th>Hora</th><th>Tipo</th><th>App</th><th>Detalle</th></tr>
     </thead><tbody id="tb-eventos"></tbody></table>
+  </div>
+</main>
+
+
+<main id="enlaces" hidden>
+  <h1>Enlaces útiles</h1>
+  <div class="sub">Lo que abres a diario, en un solo sitio.</div>
+
+  <div class="box mt">
+    <h3>Cursos <span id="n-cursos">—</span></h3>
+    <div class="pend" id="curso-nota">Leyendo los cursos de Trail…</div>
+    <div class="enlaces" id="lista-cursos"></div>
+    <div class="curso-aqui" id="curso-detalle" hidden></div>
+  </div>
+
+  <div class="box mt">
+    <h3>Lo de siempre</h3>
+    <div class="enlaces">
+      <a class="enlace" href="/trail/"><b>Trail</b><span>Todos los tableros</span></a>
+      <a class="enlace" href="/apps/shipped/"><b>Shipped</b><span>El balance del año</span></a>
+      <a class="enlace" href="/trail/?view=cursos"><b>Catálogo de cursos</b><span>Todos los cursos en una lista</span></a>
+    </div>
   </div>
 </main>
 
@@ -104,13 +133,24 @@
   </div>
 </main>
 
+<div id="hoja" class="hoja-fondo" hidden>
+  <div class="hoja" role="dialog" aria-modal="true" aria-labelledby="hoja-titulo">
+    <div class="hoja-hd">
+      <b id="hoja-titulo">Acción</b>
+      <button id="hoja-cerrar" aria-label="Cerrar">✕</button>
+    </div>
+    <div id="hoja-cuerpo"></div>
+  </div>
+</div>
+
 <footer class="foot">
-  <span>TKPanel v0.1</span>
+  <span>TKPanel v0.1 · prototipo</span>
   <span id="gen">—</span>
-  <span>datos reales del servidor del operador</span>
+  <span>datos reales del servidor</span>
   <span>AGPL-3.0</span>
 </footer>
 
-<script src="app.js"></script>
+<script src="/trail/curso.js?v=20261211c"></script>
+<script src="app.js?v=20261211c"></script>
 </body>
 </html>

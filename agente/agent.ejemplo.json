@@ -1,0 +1,18 @@
+{
+  "bind": "172.17.0.1",
+  "puerto": 8791,
+  "secretFile": "/etc/tkpanel/secret",
+  "dockerUrl": "http://127.0.0.1:2375",
+  "auditoria": "/var/log/tkpanel/auditoria.jsonl",
+  "protegidas": [
+    "hermes-agent",
+    "tkpanel-dockerproxy"
+  ],
+  "apps": [
+    {
+      "id": "mi-app",
+      "contenedor": "mi-app",
+      "probe": "http://127.0.0.1:8080/"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "bind": "127.0.0.1",
+  "puerto": 8795,
+  "secretFile": "./secret",
+  "dockerUrl": "http://127.0.0.1:2385",
+  "auditoria": "/tmp/tkpanel-auditoria.jsonl",
+  "protegidas": [
+    "hermes-agent"
+  ],
+  "apps": [
+    {
+      "id": "demo-app",
+      "contenedor": "demo-app"
+    },
+    {
+      "id": "demo-otra",
+      "contenedor": "demo-otra"
+    },
+    {
+      "id": "demo-parada",
+      "contenedor": "demo-parada"
+    },
+    {
+      "id": "demo-rota",
+      "contenedor": "demo-rota"
+    },
+    {
+      "id": "protegida",
+      "contenedor": "hermes-agent"
+    }
+  ]
+}

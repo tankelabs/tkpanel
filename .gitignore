@@ -5,8 +5,12 @@ tkpanel.db
 tkpanel.db-shm
 tkpanel.db-wal
 agente.log
+auditoria.jsonl
 
-# Catálogo real del operador: solo el de ejemplo va al repo
+# Secretos y configuración real del operador
+secret
+.secreto
+agent.json
 catalogo.json
 
 # Varios
