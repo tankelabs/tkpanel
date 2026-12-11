@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TKPanel · Mi VPS</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="logo"><span class="mark">TK</span> TKPanel</div>
+  <nav class="nav">
+    <button data-vista="panel" class="on">Panel</button>
+    <button data-vista="registro">Registro</button>
+    <button data-vista="acerca">Acerca</button>
+  </nav>
+  <div class="spacer"></div>
+  <div class="host" id="host">cargando…</div>
+  <div class="pill ok" id="pill"><span class="dot"></span> <span id="pill-txt">leyendo estado</span></div>
+</header>
+
+<main id="panel">
+  <h1>Mi VPS</h1>
+  <div class="sub" id="sub">Leyendo el último sondeo…</div>
+
+  <section class="kpis" id="kpis"></section>
+  <div id="avisos"></div>
+
+  <div class="layout">
+    <div>
+      <div class="sect"><h2>Aplicaciones</h2><span class="n" id="n-apps">0</span>
+        <span class="r"><button class="btn mini" id="refrescar" title="Vuelve a leer estado.json. El agente sondea cada 30 s.">Actualizar</button></span></div>
+      <div class="filtros" id="filtros">
+        <button class="chip on" data-f="todas">Todas</button>
+        <button class="chip" data-f="servicio">Servicios</button>
+        <button class="chip" data-f="estatico">Estáticas</button>
+        <button class="chip" data-f="sin">Sin agente</button>
+        <label class="busca"><span>⌕</span><input id="q" type="search" placeholder="Buscar app o negocio" autocomplete="off"></label>
+      </div>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <aside class="col">
+      <div class="box">
+        <h3>Registro</h3>
+        <div id="eventos"><div class="pend">Sin eventos todavía.</div></div>
+      </div>
+      <div class="box">
+        <h3>Por negocio</h3>
+        <div id="negocios"></div>
+      </div>
+      <div class="box">
+        <h3>Qué falta <span>v0.4</span></h3>
+        <div class="pend">
+          <b>Acciones</b> (iniciar, detener, reiniciar) necesitan el agente en el host.
+          <br><b>Registros</b> de cada app, igual.
+          <br>Hoy esta versión solo <b>lee y comprueba</b>: no puede romper nada.
+        </div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<main id="registro" hidden>
+  <h1>Registro</h1>
+  <div class="sub">Sondeos y eventos guardados en SQLite. Solo lectura.</div>
+  <div class="box mt" id="caja-registro">
+    <h3>Sondeos recientes <span id="n-sondeos">—</span></h3>
+    <table class="tabla"><thead>
+      <tr><th>Hora</th><th>App</th><th>Código</th><th>Latencia</th><th>Resultado</th></tr>
+    </thead><tbody id="tb-sondeos"></tbody></table>
+  </div>
+  <div class="box mt">
+    <h3>Eventos</h3>
+    <table class="tabla"><thead>
+      <tr><th>Hora</th><th>Tipo</th><th>App</th><th>Detalle</th></tr>
+    </thead><tbody id="tb-eventos"></tbody></table>
+  </div>
+</main>
+
+<main id="acerca" hidden>
+  <h1>Acerca de TKPanel</h1>
+  <div class="sub">Prototipo v0.1 «Espejo» · solo lectura</div>
+  <div class="box mt">
+    <h3>Cómo funciona</h3>
+    <div class="pend">
+      <b>catalogo.json</b> declara cada app: puerto, ruta, negocio y punto de salud.<br>
+      <b>agente.mjs</b> recorre ese catálogo cada 30 s, hace una petición HTTP real a cada app
+      y guarda el resultado en <b>tkpanel.db</b> (SQLite).<br>
+      <b>estado.json</b> es la foto que lee esta página cada 15 s. Nada se inventa: si una app
+      no responde, se ve como «sin respuesta» con el código y la latencia reales.<br><br>
+      Las métricas de CPU, RAM, carga y disco vienen de <b>/proc</b> y del sistema de archivos
+      del servidor, así que son del VPS completo, no estimaciones.
+    </div>
+  </div>
+  <div class="box mt">
+    <h3>Límites de esta versión</h3>
+    <div class="pend">
+      Esta versión <b>no ejecuta nada</b>: no arranca, no detiene, no reinicia y no toca Docker.
+      Los contenedores Docker aparecen como «sin agente» a propósito, porque el panel corre
+      dentro de un contenedor y no tiene acceso al demonio. Esa es la v0.4.
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <span>TKPanel v0.1</span>
+  <span id="gen">—</span>
+  <span>datos reales del servidor del operador</span>
+  <span>AGPL-3.0</span>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

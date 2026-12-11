@@ -1,0 +1,82 @@
+{
+  "servidor": {
+    "nombre": "mi-servidor",
+    "ip": "203.0.113.10",
+    "hosting": "proveedor"
+  },
+  "apps": [
+    {
+      "id": "panel",
+      "nombre": "Panel",
+      "desc": "Este mismo TKPanel, para verse a sí mismo.",
+      "negocio": "privado",
+      "tipo": "servicio",
+      "origen": "proceso",
+      "probe": "http://127.0.0.1:8000/",
+      "abrir": "http://127.0.0.1:8000/",
+      "puerto": 8000,
+      "acceso": "privada"
+    },
+    {
+      "id": "landing",
+      "nombre": "Landing",
+      "desc": "Página pública del negocio.",
+      "negocio": "producto",
+      "tipo": "estatico",
+      "origen": "archivo",
+      "probe": "http://127.0.0.1:8081/",
+      "abrir": "http://127.0.0.1:8081/",
+      "puerto": 8081,
+      "acceso": "publica"
+    },
+    {
+      "id": "api",
+      "nombre": "API",
+      "desc": "Servicio Node con su punto de salud.",
+      "negocio": "producto",
+      "tipo": "servicio",
+      "origen": "proceso",
+      "probe": "http://127.0.0.1:3000/health",
+      "abrir": "http://127.0.0.1:3000/",
+      "puerto": 3000,
+      "acceso": "privada"
+    },
+    {
+      "id": "wiki",
+      "nombre": "Wiki",
+      "desc": "Documentación interna del equipo.",
+      "negocio": "proyectos",
+      "tipo": "estatico",
+      "origen": "archivo",
+      "probe": "http://127.0.0.1:8082/",
+      "abrir": "http://127.0.0.1:8082/",
+      "puerto": 8082,
+      "acceso": "privada"
+    },
+    {
+      "id": "blog",
+      "nombre": "Blog",
+      "desc": "App que ya no está levantada (ejemplo de aviso).",
+      "negocio": "producto",
+      "tipo": "servicio",
+      "origen": "proceso",
+      "probe": "http://127.0.0.1:8084/",
+      "abrir": "http://127.0.0.1:8084/",
+      "puerto": 8084,
+      "acceso": "publica"
+    },
+    {
+      "id": "tienda",
+      "nombre": "Tienda",
+      "desc": "Catálogo con carrito y pedidos, en Docker.",
+      "negocio": "ventas",
+      "tipo": "contenedor",
+      "origen": "docker",
+      "probe": "http://127.0.0.1:8083/",
+      "abrir": "http://127.0.0.1:8083/",
+      "puerto": 8083,
+      "acceso": "publica",
+      "nota": "Ejemplo de app en Docker: la v0.1 todavía no puede sondearla, necesita el agente v0.4."
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# Estado generado: nunca se versiona
+estado.json
+.prev.json
+tkpanel.db
+tkpanel.db-shm
+tkpanel.db-wal
+agente.log
+
+# Catálogo real del operador: solo el de ejemplo va al repo
+catalogo.json
+
+# Varios
+node_modules/
+.DS_Store
+*.log
