@@ -3,6 +3,14 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.8] — 2026-12-12
+
+### Añadido
+
+- El agente lee el temporizador de copias (`/etc/systemd/system/tkpanel-copia.timer`) y
+  devuelve su programación en `estado` y en `copias`. Solo lectura: no reescribe unidades.
+- La hoja «Copias» del panel muestra «Copia diaria a las 04:00 · N copias guardadas».
+
 ## [0.5.7] — 2026-12-12
 
 ### Añadido

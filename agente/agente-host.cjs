@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.7';
+const VERSION = '0.5.8';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -53,6 +53,28 @@ const SECRETO = (() => {
 })();
 
 const nonces = new Map();
+
+// ---------- Programación ----------
+// Lee el temporizador de copias y traduce lo que entiende. Es solo lectura: el
+// agente no reescribe unidades desde la red.
+const RUTA_TIMER = cfg.temporizador || '/etc/systemd/system/tkpanel-copia.timer';
+
+function programacion() {
+  try {
+    const texto = fs.readFileSync(RUTA_TIMER, 'utf8');
+    const m = texto.match(/^OnCalendar=(.+)$/m);
+    if (!m) return { configurada: false, motivo: 'el temporizador no declara OnCalendar' };
+    const valor = m[1].trim();
+    let legible = valor;
+    const diaria = valor.match(/^\*-\*-\* (\d{2}):(\d{2})/);
+    const varias = valor.match(/^\*-\*-\* ((?:\d{2},)*\d{2}):(\d{2})/);
+    if (diaria) legible = `diaria a las ${diaria[1]}:${diaria[2]}`;
+    else if (varias) legible = `a las ${varias[1].split(',').map((h) => h.padStart(2, '0') + ':00').join(', ')}`;
+    return { configurada: true, onCalendar: valor, texto: legible, fichero: RUTA_TIMER };
+  } catch {
+    return { configurada: false, motivo: 'no se encontró ' + RUTA_TIMER };
+  }
+}
 
 // ---------- Diagnóstico ----------
 // Comprueba, desde el mismo sandbox en que corre el servicio, todo lo que el
@@ -616,7 +638,7 @@ async function ejecutar(verbo, datos) {
   }
 
   if (verbo === 'copias') {
-    return { ok: true, app: app.id, copias: listar(app) };
+    return { ok: true, app: app.id, copias: listar(app), programacion: programacion() };
   }
 
   if (verbo === 'backup') {
@@ -708,7 +730,8 @@ const servidor = http.createServer((req, res) => {
     return responder(res, 200, {
       ok: true, agente: 'tkpanel-agent', version: VERSION, modo: 'real',
       bind: BIND + ':' + PUERTO, docker: DOCKER,
-      apps: [...APPS.keys()], verbos: [...VERBOS], noImplementados: [...NO_IMPLEMENTADOS]
+      apps: [...APPS.keys()], verbos: [...VERBOS], noImplementados: [...NO_IMPLEMENTADOS],
+      programacion: programacion()
     });
   }
 

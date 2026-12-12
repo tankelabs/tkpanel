@@ -402,7 +402,7 @@ async function ejecutar(verbo) {
   try {
     const { codigo, json } = await post(verbo, { app: id, lines: verbo === 'logs' ? 50 : undefined });
     if (verbo === 'copias' && codigo < 400) {
-      pintarCopias(id, json.copias || []);
+      pintarCopias(id, json.copias || [], json.programacion);
       refrescarAcciones();
       return;
     }
@@ -426,13 +426,15 @@ function pesa(n) {
   return v.toFixed(v < 10 && i > 0 ? 1 : 0) + ' ' + u[i];
 }
 
-function pintarCopias(idApp, lista) {
+function pintarCopias(idApp, lista, prog) {
+  const cuando = prog && prog.configurada ? 'Copia ' + esc(prog.texto) : 'Sin copia programada';
   if (!lista.length) {
-    $('#hoja-estado').innerHTML = '<div class="pend">Todavía no hay copias de esta app.</div>';
+    $('#hoja-estado').innerHTML = `<div class="sub2">${cuando}</div>
+      <div class="pend">Todavía no hay copias de esta app.</div>`;
     return;
   }
   $('#hoja-estado').innerHTML = `
-    <div class="sub2">${lista.length} copia${lista.length === 1 ? '' : 's'} · la más reciente arriba</div>
+    <div class="sub2">${cuando} · ${lista.length} copia${lista.length === 1 ? '' : 's'} guardada${lista.length === 1 ? '' : 's'}</div>
     ${lista.map((c) => `<div class="act2">
       <div><b>${esc(c.id)}</b>
         <div class="r">${esc(c.creada ? new Date(c.creada).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—')}
