@@ -39,6 +39,8 @@ function comprobar(nombre, ok, detalle = '') {
   const archivo = path.join(process.argv[5] || '/var/tkpanel/copias', app, id, 'datos.tar.gz');
   comprobar('el archivo existe', fs.existsSync(archivo), archivo);
   comprobar('trae hash', /^[a-f0-9]{64}$/.test(b1.json.sha256 || ''), (b1.json.sha256 || '').slice(0, 12));
+  const dueno = (b1.json.propietarios || [])[0] || {};
+  comprobar('guarda el dueño original', dueno.uid === process.getuid(), `uid=${dueno.uid} gid=${dueno.gid}`);
 
   // 2. Listado
   const l = await verbo('copias', { app });
@@ -57,9 +59,10 @@ function comprobar(nombre, ok, detalle = '') {
   const r2 = await verbo('restore', { app, backup_id: id });
   const vuelto = fs.readFileSync(path.join(DATOS, 'a.txt'), 'utf8');
   comprobar('restaurar con la app parada', r2.codigo === 200, `${r2.codigo} ${r2.json.ms} ms`);
+  comprobar('devuelve el dueño', r2.json.propietario === 'devuelto', r2.json.propietario || '');
   comprobar('el contenido volvió', vuelto.includes('bueno'), JSON.stringify(vuelto.trim()));
   comprobar('el borrado volvió', fs.existsSync(path.join(DATOS, 'sub', 'c.txt')));
-  comprobar('lo anterior se conserva', fs.existsSync(path.join(DATOS + '.antes-de-' + id)));
+  comprobar('lo anterior se conserva', fs.existsSync((r2.json.anteriores || [])[0] || '/no'), (r2.json.anteriores || [])[0] || '');
 
   // 6. Id inválido y copia inexistente
   const r3 = await verbo('restore', { app, backup_id: 'bk-00000000-000000' });

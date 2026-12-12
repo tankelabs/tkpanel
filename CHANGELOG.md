@@ -3,6 +3,33 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.5] — 2026-12-12
+
+### Corregido
+
+- La copia guarda el `uid`/`gid` original de cada ruta y la restauración lo devuelve. Sin
+  esto, lo restaurado quedaba con el dueño del servicio y el contenedor perdía la escritura.
+- La restauración trabaja en `/var/tkpanel/restaurar` y sincroniza el contenido sobre el
+  destino: no necesita escribir en la carpeta padre ni renombrar directorios.
+- Sobrescribir un archivo existente se hace borrando y creando (el permiso necesario es el de
+  la carpeta, no el del archivo).
+
+### Añadido
+
+- La unidad de ejemplo incluye `CAP_CHOWN` y documenta por qué.
+
+## [0.5.4] — 2026-12-12
+
+### Corregido
+
+- Se puede restaurar sin renombrar carpetas ni tocar el padre del destino.
+
+## [0.5.3] — 2026-12-12
+
+### Corregido
+
+- El área de trabajo de la restauración sale del árbol de datos, que puede no ser escribible.
+
 ## [0.5.2] — 2026-12-12
 
 ### Corregido

@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.2';
+const VERSION = '0.5.5';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -241,6 +241,7 @@ async function desempaquetar(archivo, destino) {
 }
 
 const COPIAS_DIR = cfg.copiasDir || '/var/tkpanel/copias';
+const RESTAURAR_DIR = path.join(path.dirname(COPIAS_DIR), 'restaurar');
 const RETENCION = Number.isInteger(cfg.retencion) && cfg.retencion > 0 ? cfg.retencion : 5;
 
 function sello(fecha = new Date()) {
@@ -306,6 +307,12 @@ async function copiar(app) {
 
   const manifiesto = {
     id, app: app.id, creada: new Date().toISOString(), rutas,
+    // El dueño original: al restaurar se devuelve tal cual, porque el servicio
+    // escribe como root y los archivos deben seguir siendo del contenedor.
+    propietarios: rutas.map((r) => {
+      const st = fs.statSync(r);
+      return { ruta: r, uid: st.uid, gid: st.gid };
+    }),
     bytesCopia: fs.statSync(archivo).size, bytesOrigen, ficheros,
     sha256: await sha256De(archivo)
   };
@@ -335,6 +342,80 @@ function listar(app) {
 // Restauración: hash primero, extracción en un directorio hermano de la ruta
 // destino (mismo sistema de archivos, renombrado atómico), recuento de ficheros
 // y solo entonces el cambio. Lo anterior no se borra: queda con .antes-de-<id>.
+function listarRelativo(dir, base = dir, salida = new Set()) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) listarRelativo(p, base, salida);
+    else salida.add(path.relative(base, p));
+  }
+  return salida;
+}
+
+function copiarArbol(origen, destino) {
+  const pila = [[origen, destino]];
+  while (pila.length) {
+    const [o, d] = pila.pop();
+    if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true, mode: 0o775 });
+    for (const e of fs.readdirSync(o, { withFileTypes: true })) {
+      const op = path.join(o, e.name);
+      const dp = path.join(d, e.name);
+      if (e.isDirectory()) pila.push([op, dp]);
+      else {
+        // Se borra antes de copiar: sobrescribir exige permiso sobre el archivo
+        // existente, mientras que crear uno nuevo solo exige permiso en la carpeta.
+        if (fs.existsSync(dp)) fs.rmSync(dp, { force: true });
+        fs.copyFileSync(op, dp);
+        try { fs.chmodSync(dp, fs.statSync(op).mode & 0o7777); } catch {}
+      }
+    }
+  }
+}
+
+// El contenedor escribe como uid 10000. Los archivos que crea el servicio son
+// suyos, así que se les da permiso de grupo (10000) para que siga igual.
+function marcarGrupo(dir) {
+  // Tolerante a EPERM: si la carpeta es de otro usuario no se puede tocar, y no
+  // es motivo para abortar una restauración que ya está escrita.
+  try {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory()) return;
+    fs.chmodSync(dir, (st.mode & 0o777) | 0o060 | 0o2000);
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      const s = fs.lstatSync(p);
+      if (e.isDirectory()) marcarGrupo(p);
+      else fs.chmodSync(p, (s.mode & 0o777) | 0o060);
+    }
+  } catch {}
+}
+
+function devolverDueno(dir, uid, gid) {
+  let completado = true;
+  const uno = (p) => {
+    try { fs.chownSync(p, uid, gid); } catch { completado = false; }
+  };
+  uno(dir);
+  const pila = [dir];
+  while (pila.length) {
+    const d = pila.pop();
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      uno(p);
+      if (e.isDirectory()) pila.push(p);
+    }
+  }
+  return completado;
+}
+
+function sincronizar(origen, destino) {
+  copiarArbol(origen, destino);
+  const fuente = listarRelativo(origen);
+  for (const rel of listarRelativo(destino)) {
+    if (!fuente.has(rel)) fs.rmSync(path.join(destino, rel), { force: true });
+  }
+  marcarGrupo(destino);
+}
+
 async function restaurar(app, backupId) {
   const rutas = rutasDe(app);
   if (!rutas.length) throw Object.assign(new Error('la app no tiene rutas declaradas'), { codigo: 409 });
@@ -355,32 +436,53 @@ async function restaurar(app, backupId) {
     throw Object.assign(new Error('la copia está dañada: el hash no coincide'), { codigo: 409 });
   }
 
-  const montaje = path.join(path.dirname(rutas[0]), '.tkpanel-restaurar-' + backupId);
-  fs.rmSync(montaje, { recursive: true, force: true });
-  fs.mkdirSync(montaje, { recursive: true });
-  await desempaquetar(archivo, montaje);
+  // La restauración no renombra el directorio destino: su carpeta padre puede no
+  // ser escribible desde el servicio. Se extrae en un área propia, se guarda una
+  // copia de lo actual y se sincroniza el contenido sobre el destino.
+  fs.mkdirSync(RESTAURAR_DIR, { recursive: true });
+  const area = path.join(RESTAURAR_DIR, backupId);
+  fs.rmSync(area, { recursive: true, force: true });
+  fs.mkdirSync(area, { recursive: true });
+  await desempaquetar(archivo, area);
 
   for (const r of rutas) {
-    if (!fs.existsSync(path.join(montaje, miembro(r)))) {
-      fs.rmSync(montaje, { recursive: true, force: true });
+    if (!fs.existsSync(path.join(area, miembro(r)))) {
+      fs.rmSync(area, { recursive: true, force: true });
       throw Object.assign(new Error(`la copia no contiene ${r}`), { codigo: 409 });
     }
   }
 
   const anteriores = [];
   for (const r of rutas) {
-    const extraida = path.join(montaje, miembro(r));
-    if (fs.existsSync(r)) {
-      const previa = r + '.antes-de-' + backupId;
-      fs.rmSync(previa, { recursive: true, force: true });
-      fs.renameSync(r, previa);
-      anteriores.push(previa);
+    if (!fs.existsSync(r)) {
+      fs.mkdirSync(r, { recursive: true, mode: 0o775 });
+      continue;
     }
-    fs.renameSync(extraida, r);
+    // Copia de lo que hay ahora, fuera del árbol de datos.
+    const previa = path.join(area, '..', `antes-${backupId}-${path.basename(r)}`);
+    fs.rmSync(previa, { recursive: true, force: true });
+    fs.cpSync(r, previa, { recursive: true });
+    anteriores.push(previa);
   }
-  fs.rmSync(montaje, { recursive: true, force: true });
 
-  return { ok: true, app: app.id, backup_id: backupId, restauradas: rutas, anteriores, ficheros: manifiesto.ficheros, ms: Date.now() - t0 };
+  const duenos = new Map((manifiesto.propietarios || []).map((x) => [x.ruta, x]));
+  const sinDueno = [];
+  for (const r of rutas) {
+    const fuente = path.join(area, miembro(r));
+    if (!fs.existsSync(r)) fs.cpSync(fuente, r, { recursive: true });
+    else sincronizar(fuente, r);
+    const d = duenos.get(r);
+    if (d && !devolverDueno(r, d.uid, d.gid)) sinDueno.push(r);
+  }
+
+  fs.rmSync(area, { recursive: true, force: true });
+
+  return {
+    ok: true, app: app.id, backup_id: backupId, restauradas: rutas, anteriores,
+    ficheros: manifiesto.ficheros,
+    propietario: sinDueno.length ? 'no se pudo devolver el dueño original en ' + sinDueno.join(', ') : 'devuelto',
+    ms: Date.now() - t0
+  };
 }
 
 // ---------- Verbos ----------

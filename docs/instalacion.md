@@ -76,11 +76,18 @@ manifiesto (`copia.json`) que guarda rutas, recuento, tamaños y `sha256`. Se co
 `restore` comprueba el `sha256` antes de extraer, exige que la app esté detenida, y deja el
 contenido anterior al lado con el sufijo `.antes-de-<id>`.
 
-**Permisos.** El agente necesita *leer* las rutas para copiarlas, y *escribir* en ellas para
-restaurar. Para copiar basta `CAP_DAC_READ_SEARCH` (incluida en la unidad). Para restaurar
-hace falta que el usuario del servicio pueda escribir en el destino: o los datos viven en una
-ruta con grupo compartido (lo recomendable), o habría que añadir `CAP_DAC_OVERRIDE`, que es
-mucho más de lo que el agente necesita para el resto de verbos.
+**Permisos.** Tres cosas, y ninguna es `CAP_DAC_OVERRIDE`:
+
+1. `CAP_DAC_READ_SEARCH` para leer y recorrer rutas de otro usuario (comprobar montajes y
+   empaquetar).
+2. `CAP_CHOWN` para devolver a los archivos su `uid`/`gid` original al restaurar: el servicio
+   escribe como root y, sin esto, lo restaurado quedaría con el dueño equivocado.
+3. `ReadWritePaths` con las rutas declaradas, para que el sandbox deje escribir justo ahí.
+
+Si los datos viven bajo `/root`, `ProtectHome=read-only` los deja en solo lectura salvo lo
+listado en `ReadWritePaths`. La carpeta de trabajo del agente (`/var/tkpanel`) debe seguir
+siendo de root: si se cambia de dueño, el servicio pierde la escritura porque no tiene
+`CAP_DAC_OVERRIDE`.
 
 ## El proxy
 

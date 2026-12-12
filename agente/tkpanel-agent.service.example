@@ -5,16 +5,20 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# El secreto lo lee systemd y se lo entrega al servicio como credencial.
-# Debe ser el mismo fichero que lee el panel.
+# El secreto lo lee systemd y lo entrega como credencial del servicio.
 LoadCredential=secret:/etc/tkpanel/secret
 
 ExecStart=/usr/local/bin/tkpanel-agent --config /etc/tkpanel/agent.json
 Restart=on-failure
 RestartSec=5
 
-# Endurecimiento. CAP_DAC_READ_SEARCH hace falta para comprobar que las fuentes
-# de montaje de los contenedores existen, aunque estén en rutas de otro usuario.
+# Rutas donde el agente necesita escribir: su registro, sus copias y las rutas
+# declaradas de las apps (para restaurar).
+ReadWritePaths=/var/log/tkpanel /var/tkpanel /srv/mi-app
+
+# Endurecimiento. CAP_DAC_READ_SEARCH permite comprobar los montajes aunque la
+# ruta pertenezca a otro usuario; CAP_CHOWN devuelve a los archivos su dueño
+# original al restaurar. No se concede nada más.
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
@@ -25,9 +29,8 @@ ProtectControlGroups=true
 RestrictSUIDSGID=true
 RestrictNamespaces=true
 LockPersonality=true
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH
-AmbientCapabilities=CAP_DAC_READ_SEARCH
-ReadWritePaths=/var/log/tkpanel
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH CAP_CHOWN
+AmbientCapabilities=CAP_DAC_READ_SEARCH CAP_CHOWN
 
 [Install]
 WantedBy=multi-user.target

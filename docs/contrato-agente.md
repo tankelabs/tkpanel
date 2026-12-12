@@ -66,7 +66,9 @@ Diseñado para correr en el VPS Hostinger como servicio de `systemd`, escuchando
 - Se comprueba el `sha256` del archivo antes de extraer nada; si no coincide, 409 y no se toca el disco.
 - La app tiene que estar **detenida**: si el contenedor corre, 409.
 - El contenido anterior no se borra: queda al lado con el sufijo `.antes-de-<id>`.
-- **Respuesta (200 OK):** `{ "ok": true, "backup_id": "bk-20261212-025213", "restauradas": ["/srv/app"], "anteriores": ["/srv/app.antes-de-bk-20261212-025213"], "ficheros": 3, "ms": 19 }`
+- Lo anterior se copia a un área propia (`/var/tkpanel/restaurar/antes-<id>-<carpeta>`), fuera del árbol de datos: no hace falta escribir en la carpeta padre.
+- El manifiesto guarda el `uid`/`gid` original y la restauración lo devuelve, porque el servicio escribe como root.
+- **Respuesta (200 OK):** `{ "ok": true, "backup_id": "bk-20261212-025213", "restauradas": ["/srv/app"], "anteriores": ["/var/tkpanel/restaurar/antes-bk-20261212-025213-app"], "ficheros": 3, "propietario": "devuelto", "ms": 19 }`
 
 ### `deploy` — Desplegar versión o actualizar
 - **Método:** `POST /api/v1/deploy`
