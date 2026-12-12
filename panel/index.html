@@ -110,7 +110,7 @@
 
 <main id="acerca" hidden>
   <h1>Acerca de TKPanel</h1>
-  <div class="sub">Prototipo v0.1 «Espejo» · solo lectura</div>
+  <div class="sub">v0.4 «Operador» · lee y administra</div>
   <div class="box mt">
     <h3>Cómo funciona</h3>
     <div class="pend">
@@ -119,6 +119,9 @@
       y guarda el resultado en <b>tkpanel.db</b> (SQLite).<br>
       <b>estado.json</b> es la foto que lee esta página cada 15 s. Nada se inventa: si una app
       no responde, se ve como «sin respuesta» con el código y la latencia reales.<br><br>
+      Para las acciones hay dos piezas más: el panel firma cada orden con <b>HMAC-SHA256</b> y la
+      manda al <b>agente del host</b>, que solo entiende nueve verbos cerrados y habla con Docker a
+      través de un proxy con lista blanca. El demonio nunca queda expuesto a la web.<br><br>
       Las métricas de CPU, RAM, carga y disco vienen de <b>/proc</b> y del sistema de archivos
       del servidor, así que son del VPS completo, no estimaciones.
     </div>
@@ -126,9 +129,12 @@
   <div class="box mt">
     <h3>Límites de esta versión</h3>
     <div class="pend">
-      Esta versión <b>no ejecuta nada</b>: no arranca, no detiene, no reinicia y no toca Docker.
-      Los contenedores Docker aparecen como «sin agente» a propósito, porque el panel corre
-      dentro de un contenedor y no tiene acceso al demonio. Esa es la v0.4.
+      Arranca, detiene y reinicia <b>solo contenedores del host</b>, y solo si están declarados en
+      el catálogo del agente. Antes de tocar uno comprueba sus montajes: si una fuente desapareció,
+      se niega con el motivo en vez de dejarlo caído.<br><br>
+      Las apps que viven <b>dentro</b> del contenedor de Hermes siguen en solo lectura: operarlas
+      exigiría ejecutar comandos dentro de un contenedor, y eso no se hace. Tampoco hay despliegue
+      desde Git ni copias de seguridad todavía: son la v1.0.
     </div>
   </div>
 </main>
@@ -144,7 +150,7 @@
 </div>
 
 <footer class="foot">
-  <span>TKPanel v0.1 · prototipo</span>
+  <span>TKPanel v0.4 · operador</span>
   <span id="gen">—</span>
   <span>datos reales del servidor</span>
   <span>AGPL-3.0</span>
