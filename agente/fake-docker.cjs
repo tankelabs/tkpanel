@@ -30,6 +30,18 @@ function marco(texto) {
 
 http.createServer((req, res) => {
   const url = req.url.split('?')[0];
+  // Listado de contenedores, como /containers/json de Docker.
+  if (url === '/containers/json') {
+    const lista = Object.entries(estado).map(([nombre, c]) => ({
+      Names: ['/' + nombre],
+      Image: c.imagen,
+      State: c.Running ? 'running' : 'exited',
+      Status: (c.Running ? 'Up 2 hours' : 'Exited (0) 3 hours ago') + (nombre === 'demo-app' ? ' (healthy)' : ''),
+      Ports: [{ PublicPort: 8081, PrivatePort: 80, Type: 'tcp' }]
+    }));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(lista));
+  }
   const m = url.match(/^\/containers\/([^/]+)(?:\/(json|start|stop|restart|logs))?$/);
   if (!m) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"not found"}'); return; }
   const nombre = decodeURIComponent(m[1]);

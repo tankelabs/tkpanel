@@ -10,10 +10,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.8';
+const VERSION = '0.6.1';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
-const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
+const VERBOS = new Set(['contenedores', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
 const NO_IMPLEMENTADOS = new Set(['deploy']);
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
@@ -53,6 +53,30 @@ const SECRETO = (() => {
 })();
 
 const nonces = new Map();
+
+// Resumen de copias para el panel: última copia por app y último fallo del
+// temporizador. Se calcula al vuelo y es barato (un readdir y un manifiesto).
+function saludCopias() {
+  let eventos = [];
+  try {
+    eventos = fs.readFileSync(AUDITORIA, 'utf8').trim().split('\n').slice(-300)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch {}
+
+  const apps = [];
+  for (const app of APPS.values()) {
+    const lista = rutasDe(app).length ? listar(app) : [];
+    const ultima = lista[0] || null;
+    const fallo = eventos.filter((e) => e.verbo === 'backup' && e.app === app.id && e.resultado === 'error').pop() || null;
+    apps.push({
+      id: app.id,
+      ultima: ultima ? { id: ultima.id, creada: ultima.creada, bytes: ultima.bytes, ficheros: ultima.ficheros } : null,
+      fallo: fallo ? { ts: fallo.ts, detalle: fallo.detalle } : null,
+      rutas: rutasDe(app).length
+    });
+  }
+  return { apps, programacion: programacion() };
+}
 
 // ---------- Programación ----------
 // Lee el temporizador de copias y traduce lo que entiende. Es solo lectura: el
@@ -592,7 +616,25 @@ async function restaurar(app, backupId) {
 
 // ---------- Verbos ----------
 async function ejecutar(verbo, datos) {
-  const app = APPS.get(datos.app);
+  const app = APPS.get(datos.app) || { id: datos.app, contenedor: datos.app };
+
+  if (verbo === 'contenedores') {
+    const r = await docker('/containers/json?all=1');
+    const lista = (Array.isArray(r) ? r : []).map((c) => {
+      const nombre = String((c.Names && c.Names[0]) || '').replace(/^\//, '');
+      const declarada = [...APPS.values()].some((a) => a.contenedor === nombre);
+      return {
+        nombre,
+        imagen: c.Image,
+        estado: c.State,
+        detalle: c.Status || '',
+        protegido: PROTEGIDAS.has(nombre),
+        declarada,
+        puertos: (c.Ports || []).filter((x) => x.PublicPort).map((x) => x.PublicPort)
+      };
+    }).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    return { ok: true, contenedores: lista };
+  }
 
   if (verbo === 'ps') {
     const c = await contenedor(app);
@@ -683,10 +725,18 @@ function firmaValida(req, cuerpo) {
   return { ok: true };
 }
 
+// Un contenedor suelto es el que existe en Docker pero no está en el catálogo.
+// Se acepta solo con nombre válido y nunca si está en la lista de protegidos.
+function contenedorSuelto(nombre) {
+  return /^[a-z0-9][a-z0-9_.-]{0,60}$/.test(nombre);
+}
+
 function validar(verbo, datos) {
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return 'cuerpo inválido';
+  if (verbo === 'contenedores') return null;
   if (typeof datos.app !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(datos.app)) return 'app inválida';
-  if (!APPS.has(datos.app)) return 'app desconocida';
+  if (!APPS.has(datos.app) && !contenedorSuelto(datos.app)) return 'app desconocida';
+  if (!APPS.has(datos.app) && PROTEGIDAS.has(datos.app)) return 'contenedor protegido';
   if (verbo === 'logs') {
     const n = datos.lines === undefined ? 50 : datos.lines;
     if (!Number.isInteger(n) || n < 1 || n > 500) return 'lines fuera de rango (1–500)';
@@ -731,7 +781,8 @@ const servidor = http.createServer((req, res) => {
       ok: true, agente: 'tkpanel-agent', version: VERSION, modo: 'real',
       bind: BIND + ':' + PUERTO, docker: DOCKER,
       apps: [...APPS.keys()], verbos: [...VERBOS], noImplementados: [...NO_IMPLEMENTADOS],
-      programacion: programacion()
+      programacion: programacion(),
+      copias: saludCopias()
     });
   }
 
@@ -766,7 +817,8 @@ const servidor = http.createServer((req, res) => {
     try { datos = JSON.parse(cuerpo || '{}'); } catch { auditar(verbo, null, 'rechazo', 'JSON inválido', origen); return responder(res, 400, { ok: false, error: 'JSON inválido' }); }
 
     const problema = validar(verbo, datos);
-    if (problema) { auditar(verbo, datos && datos.app, 'rechazo', problema, origen); return responder(res, problema === 'app desconocida' ? 404 : 400, { ok: false, error: problema }); }
+    if (problema) { auditar(verbo, datos && datos.app, 'rechazo', problema, origen); const codigo = problema === 'app desconocida' ? 404 : problema === 'contenedor protegido' ? 409 : 400;
+      return responder(res, codigo, { ok: false, error: problema }); }
 
     try {
       const salida = await ejecutar(verbo, datos);

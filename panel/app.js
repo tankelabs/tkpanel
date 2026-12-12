@@ -287,6 +287,7 @@ async function cargarCursos() {
     // Con pocos cursos la barra sobra; a partir de ocho, buscar y filtrar ahorra scroll.
     const barra = $('#cursos-barra');
     if (barra) barra.hidden = cursos.length < 8;
+    pintarTagsCursos();
     pintarListaCursos();
   } catch (e) {
     n.textContent = '—';
@@ -297,6 +298,20 @@ async function cargarCursos() {
 }
 
 
+
+
+// Chips de materia: se arman solos con las etiquetas que declaren los cursos.
+function pintarTagsCursos() {
+  const caja = $('#cursos-filtros');
+  if (!caja) return;
+  const tags = [...new Set((estado.cursos || []).flatMap((c) => c.tags || []))].sort();
+  const estados = [['todos', 'Todos'], ['encurso', 'En curso'], ['sinempezar', 'Sin empezar'], ['hecho', 'Terminados']];
+  const activo = estado.filtro || 'todos';
+  const marca = (v) => (activo === v ? ' class="on"' : '');
+  caja.innerHTML = estados.map(([v, t]) => '<button type="button" data-filtro="' + v + '"' + marca(v) + '>' + t + '</button>').join('') +
+    (tags.length ? '<i class="sep"></i>' + tags.map((t) =>
+      '<button type="button" class="tag' + (estado.tag === t ? ' on' : '') + '" data-tag="' + esc(t) + '">' + esc(t) + '</button>').join('') : '');
+}
 
 // La lista de cursos: filas compactas, con filtro y búsqueda cuando hay muchos.
 function pintarListaCursos() {
@@ -311,12 +326,18 @@ function pintarListaCursos() {
     if (f === 'hecho' && pct < 100) return false;
     if (f === 'sinempezar' && hechas > 0) return false;
     if (f === 'encurso' && !(hechas > 0 && pct < 100)) return false;
+    if (estado.tag && !(c.tags || []).includes(estado.tag)) return false;
     if (q && !(String(c.title || '') + ' ' + String(c.description || '')).toLowerCase().includes(q)) return false;
     return pract >= 0;
   };
   const peso = (c) => { const p = Number(c.pct) || 0; return p >= 100 ? 2 : (p > 0 ? 0 : 1); };
-  const visibles = (estado.cursos || []).filter(pasa)
-    .slice().sort((a, b) => peso(a) - peso(b) || (Number(b.pct) || 0) - (Number(a.pct) || 0));
+  const orden = estado.orden || 'avance';
+  const comparar = orden === 'tamano'
+    ? (a, b) => (Number(b.practicas) || 0) - (Number(a.practicas) || 0)
+    : orden === 'nombre'
+      ? (a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'es')
+      : (a, b) => peso(a) - peso(b) || (Number(b.pct) || 0) - (Number(a.pct) || 0);
+  const visibles = (estado.cursos || []).filter(pasa).slice().sort(comparar);
   if (!visibles.length) {
     lista.innerHTML = '<div class="pend">Ningún curso coincide con ese filtro.</div>';
     return;
@@ -325,11 +346,11 @@ function pintarListaCursos() {
     const k = encodeURIComponent(c.key);
     const pct = Math.max(0, Math.min(100, Number(c.pct) || 0));
     return '<a class="enlace cursoFila" data-curso="' + k + '" href="/trail/?board=' + k + '&view=curso">' +
-      '<b>' + esc(c.title) + '</b>' +
+      '<div class="filaTop"><b>' + esc(c.title) + '</b><em class="cursoPct">' + pct + '%</em></div>' +
       '<span>' + (c.modulos || 0) + ' módulos · ' + (c.practicas || 0) + ' prácticas · ' +
-      (c.laboratorios || 0) + ' laboratorios · ' + (c.hechas || 0) + ' hechas</span>' +
+      (c.laboratorios || 0) + ' laboratorios</span>' +
       '<i class="barra"><u style="width:' + pct + '%"></u></i>' +
-      '<em class="cursoPct">' + pct + '%</em>' +
+      ((c.tags || []).length ? '<div class="cursoTags">' + c.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '') +
       '</a>';
   }).join('');
 }
@@ -373,10 +394,17 @@ document.addEventListener('click', (ev) => {
     if (estado.vista === 'enlaces') cargarCursos();
     return;
   }
+  const etiqueta = ev.target.closest('[data-tag]');
+  if (etiqueta) {
+    estado.tag = estado.tag === etiqueta.dataset.tag ? '' : etiqueta.dataset.tag;
+    pintarTagsCursos();
+    pintarListaCursos();
+    return;
+  }
   const filtro = ev.target.closest('[data-filtro]');
   if (filtro) {
     estado.filtro = filtro.dataset.filtro;
-    document.querySelectorAll('#cursos-filtros button').forEach((b) => b.classList.toggle('on', b === filtro));
+    pintarTagsCursos();
     pintarListaCursos();
     return;
   }
@@ -401,6 +429,11 @@ document.addEventListener('click', (ev) => {
     return;
   }
   if (ev.target.closest('#refrescar')) cargar();
+});
+
+$('#cursos-orden')?.addEventListener('change', (ev) => {
+  estado.orden = ev.target.value;
+  pintarListaCursos();
 });
 
 $('#cursos-buscar')?.addEventListener('input', (ev) => {
@@ -438,8 +471,18 @@ async function post(verbo, datos) {
   return { codigo: r.status, json };
 }
 
+function pseudoApp(id) {
+  const c = (estado.contenedores || []).find((x) => x.nombre === id);
+  if (!c) return null;
+  return {
+    id: c.nombre, nombre: c.nombre, negocio: 'contenedor', tipo: 'contenedor',
+    origen: 'docker', acceso: 'privada', gestion: 'host', contenedor: c.nombre,
+    imagen: c.imagen, pseudo: true
+  };
+}
+
 function abrirHoja(id) {
-  const a = appPorId(id);
+  const a = appPorId(id) || pseudoApp(id);
   if (!a) return;
   estado.hoja = id;
   const h = $('#hoja');
@@ -451,7 +494,8 @@ function abrirHoja(id) {
   $('#hoja-cuerpo').innerHTML = `
     <div class="sub2">${esc(a.tipo)} · ${esc(a.acceso)} · ${esc(detalleAgente)}</div>
     <div class="acc">
-      ${ACCIONES.map((x) => `<button data-ejecutar="${x.v}" class="${x.peligro ? 'peligro' : ''}"
+      ${ACCIONES.filter((x) => !(a.pseudo && (x.v === 'backup' || x.v === 'copias')))
+        .map((x) => `<button data-ejecutar="${x.v}" class="${x.peligro ? 'peligro' : ''}"
         ${permiso ? '' : 'disabled'}>${x.t}<small>${x.d}</small></button>`).join('')}
     </div>
     <div id="hoja-estado"></div>`;
@@ -582,6 +626,56 @@ async function cargarSaludCopias(filas) {
   if (estado.datos) pintarTodo();
 }
 
+// ---------- Contenedores ----------
+async function cargarContenedores() {
+  try {
+    const { codigo, json } = await post('contenedores', {});
+    if (codigo >= 400) { estado.contenedores = null; pintarContenedores(); return; }
+    estado.contenedores = json.contenedores || [];
+  } catch {
+    estado.contenedores = null;
+  }
+  pintarContenedores();
+}
+
+function pintarContenedores() {
+  const caja = $('#contenedores');
+  const sect = $('#sect-contenedores');
+  if (!caja || !sect) return;
+  const lista = estado.contenedores;
+  if (!lista || !lista.length) {
+    sect.hidden = true;
+    caja.innerHTML = '';
+    return;
+  }
+  sect.hidden = false;
+  $('#n-cont').textContent = lista.length;
+  caja.innerHTML = lista.map((c) => {
+    const estadoCls = c.estado === 'running' ? 'arriba' : 'sin';
+    const etiquetas = [
+      c.declarada ? '<span class="ct-nota">es tarjeta</span>' : '',
+      c.protegido ? '<span class="ct-nota">protegido</span>' : ''
+    ].join('');
+    return `<article class="app${c.protegido ? ' protegida' : ''}">
+      <div class="hd">
+        <div class="ico">${esc(c.nombre.slice(0, 1).toUpperCase())}</div>
+        <div><div class="nm">${esc(c.nombre)}</div><div class="biz ct-img">${esc(c.imagen)}</div></div>
+        <div class="st ${estadoCls}">● ${esc(c.detalle.replace(/^Up /, '') || c.estado)}</div>
+      </div>
+      <div class="meta">
+        ${c.puertos.length ? `<span>${c.puertos[0]}</span><span>·</span>` : ''}
+        <span>contenedor</span>${etiquetas}
+      </div>
+      <div class="acts">
+        ${c.protegido
+          ? '<span class="btn">Protegido</span>'
+          : `<button class="btn" data-accion="${esc(c.nombre)}">Acción</button>`}
+        <button class="btn" data-det="${esc(c.nombre)}" ${c.protegido ? 'data-solo-estado="1"' : ''}>Detalle</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
 async function refrescarAcciones() {
   try {
     const r = await fetch('/api/tkpanel/auditoria', { cache: 'no-store', credentials: 'same-origin' });
@@ -595,6 +689,7 @@ async function refrescarAcciones() {
     const { filas } = await r.json();
     estado.agente = true;
     await cargarSaludCopias(filas);
+    cargarContenedores();
     $('#estado-agente').textContent = 'conectado';
     $('#acciones').innerHTML = filas.length ? filas.slice(0, 6).map((f) => `<div class="act2">
         <time>${esc(new Date(f.ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))}</time>

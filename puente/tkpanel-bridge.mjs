@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
+const VERBOS = new Set(['contenedores', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
 
 // El secreto es el mismo fichero para el panel y para el agente del host:
 // La ruta se toma de TKPANEL_SECRET_FILE. Se lee en cada petición para que
@@ -44,6 +44,14 @@ export function tkpanelBridge({ agente, secreto } = {}) {
     const verbo = String(req.params?.verbo || req.path.replace(/^\//, '') || '');
     const clave = typeof secreto === 'function' ? secreto() : (secreto || tkpanelBSecret());
 
+    if (verbo === 'estado' && req.method === 'GET') {
+      try {
+        const r = await fetch(`${AGENTE}/api/v1/estado`, { signal: AbortSignal.timeout(4000) });
+        return res.status(r.status).json(await r.json());
+      } catch {
+        return res.status(503).json({ ok: false, error: 'el agente no responde' });
+      }
+    }
     if (verbo === 'auditoria' && req.method === 'GET') {
       if (!clave) return res.status(503).json({ ok: false, error: 'agente no instalado' });
       try {

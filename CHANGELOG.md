@@ -3,6 +3,17 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.6.2] — 2026-12-12
+
+### Añadido
+
+- Verbo `contenedores`: lista todos los contenedores del host con imagen, estado, puertos y si
+  está declarado o protegido. Solo lectura.
+- Las acciones admiten contenedores que no están en el catálogo, con nombre validado y
+  **nunca** sobre los protegidos (409). Todo queda en la auditoría.
+- El panel muestra una sección «Contenedores» al final, con las mismas tarjetas y botones que
+  una app. Los protegidos salen sin acción.
+
 ## [0.6.1] — 2026-12-12
 
 ### Añadido
