@@ -10,10 +10,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
-const VERBOS = new Set(['contenedores', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
+const VERBOS = new Set(['contenedores', 'foto', 'fotos', 'recrear', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
 const NO_IMPLEMENTADOS = new Set(['deploy']);
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
@@ -292,7 +292,7 @@ function cabeceraTar(nombre, tam, modo, mtimeMs, tipo) {
   return h;
 }
 
-async function empaquetar(rutas, archivo) {
+async function empaquetar(rutas, archivo, opciones = {}) {
   const salida = fs.createWriteStream(archivo);
   const gz = zlib.createGzip({ level: 6 });
   const terminado = new Promise((ok, mal) => {
@@ -326,7 +326,17 @@ async function empaquetar(rutas, archivo) {
     if (relleno) await escribe(Buffer.alloc(relleno));
   };
 
-  for (const r of rutas) await añadir(r, miembro(r));
+  for (const r of rutas) {
+    // 'contenido' empaqueta lo que hay dentro (fotos de montajes y volúmenes,
+    // que se restauran sobre el mismo destino). 'plano' guarda solo el nombre.
+    if (opciones.contenido && fs.statSync(r).isDirectory()) {
+      for (const e of fs.readdirSync(r)) await añadir(path.join(r, e), e);
+    } else if (opciones.plano) {
+      await añadir(r, path.basename(r));
+    } else {
+      await añadir(r, miembro(r));
+    }
+  }
   await escribe(Buffer.alloc(1024));
   gz.end();
   await terminado;
@@ -615,8 +625,173 @@ async function restaurar(app, backupId) {
 }
 
 // ---------- Verbos ----------
+// ---------- Fotos completas de contenedor ----------
+// Una foto guarda las tres cosas necesarias para devolver un contenedor que se
+// va a borrar: su definición (inspect), su sistema de ficheros (export) y los
+// datos de sus montajes y volúmenes. La foto no borra ni detiene nada.
+const FOTOS = cfg.fotosDir || '/var/tkpanel/fotos';
+const RAIZ_VOLUMENES = cfg.volumenesDir || '/var/lib/docker/volumes';
+const FOTO_MAX = Number(cfg.fotoMaxBytes || 2 * 1024 * 1024 * 1024);
+const ID_FOTO = /^20\d{6}-\d{6}$/;
+
+function tamanoDe(dir) {
+  let bytes = 0, ficheros = 0;
+  try {
+    recorrer(dir, (p, st) => { if (st.isFile()) { bytes += st.size; ficheros += 1; } });
+  } catch {}
+  return { bytes, ficheros };
+}
+
+async function descargar(ruta, archivo) {
+  const { Readable } = require('node:stream');
+  const { pipeline } = require('node:stream/promises');
+  const r = await fetch(DOCKER + ruta, { signal: AbortSignal.timeout(300000) });
+  if (!r.ok || !r.body) throw Object.assign(new Error('export HTTP ' + r.status), { codigo: 502 });
+  await pipeline(Readable.fromWeb(r.body), fs.createWriteStream(archivo));
+}
+
+async function foto(app) {
+  const c = await contenedor(app);
+  const id = sello();
+  const base = path.join(FOTOS, app.id, id);
+  const tmp = base + '.parcial';
+  fs.mkdirSync(tmp, { recursive: true });
+  const piezas = [];
+  const avisos = [];
+
+  const def = path.join(tmp, 'definicion.json');
+  fs.writeFileSync(def, JSON.stringify({
+    contenedor: app.contenedor, imagen: c.Config.Image, config: c.Config,
+    host: c.HostConfig, montajes: c.Mounts, creado: c.Created, idOriginal: c.Id
+  }, null, 2));
+  piezas.push({ nombre: 'definicion.json', bytes: fs.statSync(def).size, sha256: await sha256De(def) });
+
+  const sistema = path.join(tmp, 'sistema.tar');
+  await descargar('/containers/' + encodeURIComponent(app.contenedor) + '/export', sistema);
+  piezas.push({ nombre: 'sistema.tar', bytes: fs.statSync(sistema).size, sha256: await sha256De(sistema) });
+
+  let n = 0;
+  const montajes = path.join(tmp, 'montajes');
+  const volumenes = path.join(tmp, 'volumenes');
+  fs.mkdirSync(montajes, { recursive: true });
+  fs.mkdirSync(volumenes, { recursive: true });
+
+  for (const m of c.Mounts || []) {
+    if (m.Type === 'bind') {
+      const { bytes, ficheros } = tamanoDe(m.Source);
+      if (bytes > FOTO_MAX) { avisos.push(`${m.Source} omitido: ${Math.round(bytes / 1048576)} MB, por encima del límite`); continue; }
+      n += 1;
+      const esDir = fs.statSync(m.Source).isDirectory();
+      const nombre = String(n).padStart(2, '0') + '-montaje.tar.gz';
+      const archivo = path.join(montajes, nombre);
+      await empaquetar([m.Source], archivo, esDir ? { contenido: true } : { plano: true });
+      piezas.push({ nombre: 'montajes/' + nombre, tipo: 'bind', origen: m.Source, destino: m.Destination,
+        esArchivo: !esDir, ficheros, bytes: fs.statSync(archivo).size, sha256: await sha256De(archivo) });
+    } else if (m.Type === 'volume' && m.Name) {
+      const origen = path.join(RAIZ_VOLUMENES, m.Name, '_data');
+      if (!fs.existsSync(origen)) { avisos.push(`volumen ${m.Name} no está en ${origen}`); continue; }
+      const { bytes, ficheros } = tamanoDe(origen);
+      if (bytes > FOTO_MAX) { avisos.push(`volumen ${m.Name} omitido: ${Math.round(bytes / 1048576)} MB`); continue; }
+      n += 1;
+      const nombre = String(n).padStart(2, '0') + '-volumen-' + m.Name + '.tar.gz';
+      const archivo = path.join(volumenes, nombre);
+      await empaquetar([origen], archivo, { contenido: true });
+      piezas.push({ nombre: 'volumenes/' + nombre, tipo: 'volume', volumen: m.Name, destino: m.Destination, ficheros, bytes: fs.statSync(archivo).size, sha256: await sha256De(archivo) });
+    }
+  }
+
+  const total = piezas.reduce((s, x) => s + (x.bytes || 0), 0);
+  const manifiesto = { id, app: app.id, contenedor: app.contenedor, creada: new Date().toISOString(), piezas, avisos, bytes: total };
+  const mf = path.join(tmp, 'manifiesto.json');
+  fs.writeFileSync(mf, JSON.stringify(manifiesto, null, 2));
+  fs.renameSync(tmp, base);
+  return { ok: true, ...manifiesto };
+}
+
+function fotosDe(app) {
+  const dir = path.join(FOTOS, app.id);
+  let ids = [];
+  try { ids = fs.readdirSync(dir).filter((x) => ID_FOTO.test(x)).sort().reverse(); } catch { return []; }
+  return ids.map((id) => {
+    let m = null;
+    try { m = JSON.parse(fs.readFileSync(path.join(dir, id, 'manifiesto.json'), 'utf8')); } catch {}
+    return { id, creada: m?.creada || null, bytes: m?.bytes || 0, piezas: m?.piezas?.length || 0, avisos: m?.avisos || [] };
+  });
+}
+
+// Devuelve el contenedor a como estaba: para el actual, lo renombra en vez de
+// borrarlo, crea uno nuevo con la definición guardada y devuelve los datos.
+async function recrear(app, fotoId) {
+  if (!ID_FOTO.test(fotoId)) throw Object.assign(new Error('foto inválida'), { codigo: 400 });
+  const base = path.join(FOTOS, app.id, fotoId);
+  const def = JSON.parse(fs.readFileSync(path.join(base, 'definicion.json'), 'utf8'));
+  const c = def.config || {};
+  const h = def.host || {};
+  const nombre = app.contenedor;
+
+  let actual = null;
+  try { actual = await docker('/containers/' + encodeURIComponent(nombre) + '/json'); } catch { actual = null; }
+
+  let anterior = null;
+  if (actual) {
+    if (actual.State?.Running) {
+      const problemas = prevuelo(actual);
+      if (problemas.length) throw Object.assign(new Error('no se puede preparar: ' + problemas.join('; ')), { codigo: 409 });
+      await docker('/containers/' + encodeURIComponent(nombre) + '/stop', { method: 'POST' });
+    }
+    anterior = nombre + '.antes-' + sello();
+    await docker('/containers/' + encodeURIComponent(actual.Id) + '/rename?name=' + encodeURIComponent(anterior), { method: 'POST' });
+  }
+
+  const hostConfig = {
+    PortBindings: h.PortBindings, RestartPolicy: h.RestartPolicy, NetworkMode: h.NetworkMode,
+    Memory: h.Memory, NanoCpus: h.NanoCpus, ReadonlyRootfs: h.ReadonlyRootfs,
+    SecurityOpt: h.SecurityOpt, CapAdd: h.CapAdd
+  };
+  if (Array.isArray(h.Mounts) && h.Mounts.length) hostConfig.Mounts = h.Mounts;
+  else if (Array.isArray(h.Binds)) hostConfig.Binds = h.Binds;
+
+  const cuerpo = {
+    Image: def.imagen, Cmd: c.Cmd, Entrypoint: c.Entrypoint, Env: c.Env, Labels: c.Labels,
+    ExposedPorts: c.ExposedPorts, WorkingDir: c.WorkingDir, User: c.User, HostConfig: hostConfig
+  };
+
+  let creado;
+  try {
+    creado = await docker('/containers/create?name=' + encodeURIComponent(nombre), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cuerpo)
+    });
+  } catch (e) {
+    if (anterior && actual) {
+      try { await docker('/containers/' + encodeURIComponent(actual.Id) + '/rename?name=' + encodeURIComponent(nombre), { method: 'POST' }); } catch {}
+      try { await docker('/containers/' + encodeURIComponent(nombre) + '/start', { method: 'POST' }); } catch {}
+    }
+    throw Object.assign(new Error('no se pudo crear: ' + e.message), { codigo: 409 });
+  }
+
+  // datos: montajes y volúmenes, en su sitio
+  const recuperados = [];
+  for (const p of (JSON.parse(fs.readFileSync(path.join(base, 'manifiesto.json'), 'utf8')).piezas || [])) {
+    if (!p.nombre.endsWith('.tar.gz')) continue;
+    const archivo = path.join(base, p.nombre);
+    let destino = p.tipo === 'volume' ? path.join(RAIZ_VOLUMENES, p.volumen, '_data') : p.origen;
+    // Un montaje de un solo fichero se restaura en su carpeta, no sobre sí mismo.
+    if (p.esArchivo) destino = path.dirname(destino);
+    fs.mkdirSync(destino, { recursive: true });
+    await desempaquetar(archivo, destino);
+    recuperados.push(p.tipo === 'volume' ? 'volumen ' + p.volumen : p.origen);
+  }
+
+  await docker('/containers/' + encodeURIComponent(creado.Id) + '/start', { method: 'POST' });
+  return { ok: true, creado: String(creado.Id).slice(0, 12), anterior, recuperados };
+}
+
 async function ejecutar(verbo, datos) {
   const app = APPS.get(datos.app) || { id: datos.app, contenedor: datos.app };
+
+  if (verbo === 'foto') return foto(app);
+  if (verbo === 'fotos') return { ok: true, app: app.id, fotos: fotosDe(app) };
+  if (verbo === 'recrear') return recrear(app, String(datos.foto || ''));
 
   if (verbo === 'contenedores') {
     const r = await docker('/containers/json?all=1');

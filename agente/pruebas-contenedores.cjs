@@ -1,7 +1,7 @@
 // Prueba del listado de contenedores y de acciones sobre contenedores sueltos.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const BASE = (process.argv[3] || 'http://127.0.0.1:8795') + '/api/v1/';
+const BASE = 'http://127.0.0.1:8888/api/v1/';
 const SECRETO = fs.readFileSync(process.argv[2] || './secret', 'utf8').trim();
 
 async function verbo(v, cuerpo = {}) {

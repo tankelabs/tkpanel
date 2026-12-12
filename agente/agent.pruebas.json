@@ -28,5 +28,7 @@
       "id": "protegida",
       "contenedor": "hermes-agent"
     }
-  ]
+  ],
+  "fotosDir": "/tmp/tkpanel-fotos",
+  "volumenesDir": "/tmp/tkpanel-volumenes"
 }

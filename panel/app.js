@@ -471,6 +471,7 @@ const ACCIONES = [
   { v: 'restart', t: 'Reiniciar', d: 'para y arranca' },
   { v: 'up', t: 'Iniciar', d: 'vuelve a servir' },
   { v: 'down', t: 'Detener', d: 'deja de servir', peligro: true },
+  { v: 'foto', t: 'Foto', d: 'contenedor completo' },
   { v: 'backup', t: 'Copiar', d: 'copia de seguridad' },
   { v: 'copias', t: 'Copias', d: 'listar y restaurar' }
 ];
@@ -535,11 +536,11 @@ function cerrarHoja() {
 }
 
 function pedirConfirmacion(verbo) {
-  const a = appPorId(estado.hoja);
+  const a = appPorId(estado.hoja) || pseudoApp(estado.hoja) || { nombre: estado.hoja };
   const nombre = ACCIONES.find((x) => x.v === verbo)?.t || verbo;
   $('#hoja-estado').innerHTML = `<div class="confirma">
       <b>¿${esc(nombre)} «${esc(a.nombre)}»?</b><br>
-      ${verbo === 'down' ? 'La app dejará de responder hasta que la inicies.' : ''}
+      ${verbo === 'down' ? 'Se tomará una foto completa antes de detenerlo. Dejará de responder hasta que lo inicies.' : ''}
       ${verbo === 'restart' ? 'Habrá unos segundos sin servicio.' : ''}
       ${verbo === 'backup' ? 'Se escribirá una copia nueva en el destino de la app.' : ''}
       <div class="fila"><button class="si" data-confirmar="${verbo}">Sí, ${esc(nombre.toLowerCase())}</button>
@@ -547,11 +548,32 @@ function pedirConfirmacion(verbo) {
     </div>`;
 }
 
+// Antes de detener se toma una foto del contenedor. Si la foto falla, no se
+// detiene: mejor negarse que dejar algo parado sin vuelta atrás.
+async function fotoPrevia(id) {
+  const f = await post('foto', { app: id });
+  if (f.codigo >= 400 || !f.json.ok) {
+    return { ok: false, motivo: f.json.error || ('HTTP ' + f.codigo) };
+  }
+  return { ok: true, id: f.json.id, bytes: f.json.bytes || 0, piezas: (f.json.piezas || []).length };
+}
+
 async function ejecutar(verbo) {
   const id = estado.hoja;
   const nombre = ACCIONES.find((x) => x.v === verbo)?.t || verbo;
   $('#hoja-estado').innerHTML = `<div class="res">Ejecutando ${esc(nombre.toLowerCase())}…</div>`;
   try {
+    let nota = '';
+    if (verbo === 'down') {
+      $('#hoja-estado').innerHTML = '<div class="res">Tomando foto antes de detener…</div>';
+      const f = await fotoPrevia(id);
+      if (!f.ok) {
+        $('#hoja-estado').innerHTML = `<div class="res err">No se ha detenido: la foto previa falló (${esc(f.motivo)}).</div>`;
+        return;
+      }
+      nota = `foto ${f.id} · ${pesa(f.bytes)} · ${f.piezas} piezas\n`;
+      $('#hoja-estado').innerHTML = '<div class="res">Foto guardada. Deteniendo…</div>';
+    }
     const { codigo, json } = await post(verbo, { app: id, lines: verbo === 'logs' ? 50 : undefined });
     if (verbo === 'copias' && codigo < 400) {
       pintarCopias(id, json.copias || [], json.programacion);
@@ -562,7 +584,7 @@ async function ejecutar(verbo) {
       ? json.lines.join('\n')
       : Object.entries(json).filter(([k]) => k !== 'ok').map(([k, v]) => k + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v)).join('\n');
     const clase = codigo < 400 && json.ok ? 'ok' : 'err';
-    $('#hoja-estado').innerHTML = `<div class="res ${clase}">HTTP ${codigo}${json.simulado ? ' · simulado' : ''}\n${esc(cuerpo)}</div>`;
+    $('#hoja-estado').innerHTML = `<div class="res ${clase}">HTTP ${codigo}${json.simulado ? ' · simulado' : ''}\n${esc(nota + cuerpo)}</div>`;
   } catch {
     $('#hoja-estado').innerHTML = `<div class="res err">No se pudo hablar con el agente.</div>`;
   }

@@ -6,11 +6,14 @@ const PUERTO = Number(process.argv[2] || 2385);
 const estado = {
   'demo-app': { Running: true, Status: 'running', StartedAt: '2026-12-10T18:00:00Z', RestartCount: 0, imagen: 'nginx:alpine',
     mount: { Type: 'bind', Source: '/etc', Destination: '/etc/nginx/conf.d' } },
-  'demo-otra': { Running: true, Status: 'running', StartedAt: '2026-12-11T08:00:00Z', RestartCount: 2, imagen: 'demo:1.0' },
+  'demo-otra': { Running: true, Status: 'running', StartedAt: '2026-12-11T08:00:00Z', RestartCount: 2, imagen: 'demo:1.0',
+    montajes: [{ Type: 'volume', Name: 'vol-demo', Destination: '/data' }] },
   'demo-parada': { Running: false, Status: 'exited', StartedAt: '2026-12-09T10:00:00Z', RestartCount: 5, imagen: 'demo:2.1' },
   'demo-rota': { Running: true, Status: 'running', StartedAt: '2026-12-10T18:00:00Z', RestartCount: 0, imagen: 'nginx:alpine',
     mount: { Type: 'bind', Source: '/srv/no-existe/default.conf', Destination: '/etc/nginx/conf.d/default.conf' } }
 };
+
+const llamadas = [];
 
 const linea = (t) => new Date().toISOString() + ' ' + t;
 const REGISTRO = [
@@ -42,16 +45,54 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(lista));
   }
-  const m = url.match(/^\/containers\/([^/]+)(?:\/(json|start|stop|restart|logs))?$/);
+  if (url === '/_llamadas') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(llamadas));
+  }
+  const crear = url.match(/^\/containers\/create$/);
+  if (crear) {
+    let cuerpo = '';
+    req.on('data', (t) => { cuerpo += t; });
+    return req.on('end', () => {
+      const nombre = decodeURIComponent(req.url.split('name=')[1] || 'nuevo');
+      llamadas.push({ tipo: 'create', nombre, cuerpo: JSON.parse(cuerpo || '{}') });
+      estado[nombre] = { Running: false, Status: 'created', StartedAt: null, RestartCount: 0, imagen: JSON.parse(cuerpo || '{}').Image };
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ Id: 'id-' + nombre + '-1234567890' }));
+    });
+  }
+  const m = url.match(/^\/containers\/([^/]+)(?:\/(json|start|stop|restart|logs|export|rename))?$/);
   if (!m) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"not found"}'); return; }
   const nombre = decodeURIComponent(m[1]);
   const accion = m[2];
-  const c = estado[nombre];
+  // El agente puede dirigirse por Id: 'id-<nombre>-1234567890'.
+  const c = estado[nombre] || estado[nombre.replace(/^id-/, '').replace(/-1234567890$/, '')];
   if (!c) { res.writeHead(404, { 'content-type': 'application/json' }).end('{"message":"No such container"}'); return; }
 
+  if (accion === 'export') {
+    res.writeHead(200, { 'content-type': 'application/x-tar' });
+    return res.end(Buffer.from('contenido-de-sistema-falso'));
+  }
+  if (accion === 'rename') {
+    llamadas.push({ tipo: 'rename', nombre, nuevo: decodeURIComponent(req.url.split('name=')[1] || '') });
+    res.writeHead(204);
+    return res.end();
+  }
+  if (accion === 'start' || accion === 'stop' || accion === 'restart') {
+    llamadas.push({ tipo: accion, nombre });
+    c.Running = accion !== 'stop';
+    res.writeHead(204);
+    return res.end();
+  }
   if (!accion || accion === 'json') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    return res.end(JSON.stringify({ Name: '/' + nombre, RestartCount: c.RestartCount, State: { Running: c.Running, Status: c.Status, StartedAt: c.StartedAt }, Config: { Image: c.imagen }, Mounts: c.mount ? [c.mount] : [] }));
+    return res.end(JSON.stringify({
+      Id: 'id-' + nombre + '-1234567890', Name: '/' + nombre, RestartCount: c.RestartCount, Created: '2026-12-01T00:00:00Z',
+      State: { Running: c.Running, Status: c.Status, StartedAt: c.StartedAt },
+      Config: { Image: c.imagen, Env: ['A=1'], Cmd: ['nginx'], Labels: {} },
+      HostConfig: { RestartPolicy: { Name: 'unless-stopped' }, PortBindings: { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '8081' }] } },
+      Mounts: c.montajes || (c.mount ? [c.mount] : [])
+    }));
   }
   if (accion === 'logs') {
     res.writeHead(200, { 'content-type': 'application/vnd.docker.raw-stream' });

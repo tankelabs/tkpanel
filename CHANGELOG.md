@@ -3,6 +3,17 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.0] — 2026-12-12
+
+### Añadido
+
+- Verbo `foto`: guarda la definición (`inspect`), el sistema de ficheros (`export`) y los datos de
+  montajes y volúmenes de un contenedor, con manifiesto y sha256 por pieza.
+- Verbo `fotos`: lista las fotos de una app.
+- Verbo `recrear`: devuelve un contenedor a como estaba. Para el actual en vez de borrarlo lo
+  renombra a `<nombre>.antes-<fecha>`, crea el nuevo con la definición guardada y restaura los datos.
+- El panel pide confirmación al detener y **toma la foto antes**: si la foto falla, no se detiene.
+
 ## [0.6.3] — 2026-12-12
 
 ### Añadido

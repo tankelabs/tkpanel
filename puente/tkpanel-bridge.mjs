@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const VERBOS = new Set(['contenedores', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
+const VERBOS = new Set(['contenedores', 'foto', 'fotos', 'recrear', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
 
 // El secreto es el mismo fichero para el panel y para el agente del host:
 // La ruta se toma de TKPANEL_SECRET_FILE. Se lee en cada petición para que
