@@ -215,8 +215,20 @@ async function cargarCursos() {
   const n = $('#n-cursos');
   if (!lista) return;
   try {
-    const r = await fetch('/trail/cursos.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) throw new Error('sin manifiesto de cursos');
+    // Dos caminos: el manifiesto vivo del panel y una copia junto a esta página.
+    // Algunos orígenes no exponen /trail/, así que la copia es el respaldo.
+    let r = null;
+    let fallo = '';
+    for (const ruta of ['/trail/cursos.json', './cursos.json']) {
+      try {
+        const x = await fetch(ruta + '?t=' + Date.now(), { cache: 'no-store' });
+        if (x.ok) { r = x; break; }
+        fallo = ruta + ' → HTTP ' + x.status;
+      } catch (e) {
+        fallo = ruta + ' → ' + e.message;
+      }
+    }
+    if (!r) throw new Error('sin manifiesto de cursos (' + fallo + ')');
     const { cursos = [] } = await r.json();
     n.textContent = cursos.length;
     if (!cursos.length) {
