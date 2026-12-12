@@ -325,7 +325,8 @@ const ACCIONES = [
   { v: 'restart', t: 'Reiniciar', d: 'para y arranca' },
   { v: 'up', t: 'Iniciar', d: 'vuelve a servir' },
   { v: 'down', t: 'Detener', d: 'deja de servir', peligro: true },
-  { v: 'backup', t: 'Copiar', d: 'copia de seguridad' }
+  { v: 'backup', t: 'Copiar', d: 'copia de seguridad' },
+  { v: 'copias', t: 'Copias', d: 'listar y restaurar' }
 ];
 const PELIGRO = new Set(['restart', 'down', 'backup']);
 
@@ -395,6 +396,11 @@ async function ejecutar(verbo) {
   $('#hoja-estado').innerHTML = `<div class="res">Ejecutando ${esc(nombre.toLowerCase())}…</div>`;
   try {
     const { codigo, json } = await post(verbo, { app: id, lines: verbo === 'logs' ? 50 : undefined });
+    if (verbo === 'copias' && codigo < 400) {
+      pintarCopias(id, json.copias || []);
+      refrescarAcciones();
+      return;
+    }
     const cuerpo = verbo === 'logs' && Array.isArray(json.lines)
       ? json.lines.join('\n')
       : Object.entries(json).filter(([k]) => k !== 'ok').map(([k, v]) => k + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v)).join('\n');
@@ -402,6 +408,53 @@ async function ejecutar(verbo) {
     $('#hoja-estado').innerHTML = `<div class="res ${clase}">HTTP ${codigo}${json.simulado ? ' · simulado' : ''}\n${esc(cuerpo)}</div>`;
   } catch {
     $('#hoja-estado').innerHTML = `<div class="res err">No se pudo hablar con el agente.</div>`;
+  }
+  refrescarAcciones();
+}
+
+function pesa(n) {
+  if (!Number.isFinite(n)) return '—';
+  const u = ['B', 'KB', 'MB', 'GB'];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1; }
+  return v.toFixed(v < 10 && i > 0 ? 1 : 0) + ' ' + u[i];
+}
+
+function pintarCopias(idApp, lista) {
+  if (!lista.length) {
+    $('#hoja-estado').innerHTML = '<div class="pend">Todavía no hay copias de esta app.</div>';
+    return;
+  }
+  $('#hoja-estado').innerHTML = `
+    <div class="sub2">${lista.length} copia${lista.length === 1 ? '' : 's'} · la más reciente arriba</div>
+    ${lista.map((c) => `<div class="act2">
+      <div><b>${esc(c.id)}</b>
+        <div class="r">${esc(c.creada ? new Date(c.creada).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—')}
+        · ${pesa(c.bytes)} · ${c.ficheros ?? '—'} ficheros</div></div>
+      <button data-restaurar="${esc(c.id)}" data-app="${esc(idApp)}" class="peligro">Restaurar</button>
+    </div>`).join('')}`;
+}
+
+function confirmarRestaurar(idApp, idCopia) {
+  $('#hoja-estado').innerHTML = `<div class="confirma">
+      <b>¿Restaurar ${esc(idCopia)} sobre «${esc(appPorId(idApp)?.nombre || idApp)}»?</b><br>
+      El contenido actual no se borra: queda al lado con el sufijo <code>.antes-de-${esc(idCopia)}</code>.
+      La app tiene que estar detenida; si sigue corriendo, el agente se niega.<br>
+      <div class="fila"><button class="si" data-confirmar-restaurar="${esc(idCopia)}" data-app="${esc(idApp)}">Sí, restaurar</button>
+      <button data-cancelar="1">Cancelar</button></div>
+    </div>`;
+}
+
+async function ejecutarRestaurar(idApp, idCopia) {
+  $('#hoja-estado').innerHTML = '<div class="res">Restaurando…</div>';
+  try {
+    const { codigo, json } = await post('restore', { app: idApp, backup_id: idCopia });
+    const cuerpo = Object.entries(json).filter(([k]) => k !== 'ok')
+      .map(([k, v]) => k + ': ' + (typeof v === 'object' ? JSON.stringify(v) : v)).join('\n');
+    $('#hoja-estado').innerHTML = `<div class="res ${codigo < 400 && json.ok ? 'ok' : 'err'}">HTTP ${codigo}\n${esc(cuerpo)}</div>`;
+  } catch {
+    $('#hoja-estado').innerHTML = '<div class="res err">No se pudo hablar con el agente.</div>';
   }
   refrescarAcciones();
 }
@@ -445,6 +498,10 @@ document.addEventListener('click', (ev) => {
   }
   const conf = ev.target.closest('[data-confirmar]');
   if (conf) { ejecutar(conf.dataset.confirmar); return; }
+  const rest = ev.target.closest('[data-restaurar]');
+  if (rest) { confirmarRestaurar(rest.dataset.app, rest.dataset.restaurar); return; }
+  const restC = ev.target.closest('[data-confirmar-restaurar]');
+  if (restC) { ejecutarRestaurar(restC.dataset.app, restC.dataset.confirmarRestaurar); return; }
   if (ev.target.closest('[data-cancelar]')) { $('#hoja-estado').innerHTML = ''; return; }
 });
 

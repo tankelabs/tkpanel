@@ -5,7 +5,7 @@ en el servidor y lo administra sin exponer el demonio de Docker a la web.
 
 ![Panel](docs/capturas/panel.png)
 
-`AGPL-3.0` · `v0.4 · Operador` · `Node ≥ 22 · sin dependencias en el host`
+`AGPL-3.0` · `v0.5 · Copias` · `Node ≥ 22 · sin dependencias en el host`
 
 ---
 
@@ -18,6 +18,8 @@ sondeado de verdad, con su historial y sus botones.
 - Sondeo de estado con historial en SQLite.
 - CPU, RAM, carga, disco y uptime leídos de `/proc` y `statfs`.
 - **Acciones reales** sobre contenedores Docker: arrancar, parar, reiniciar, leer registros.
+- **Copias y restauración**: `tar.gz` con manifiesto y `sha256`, restauración que se niega si
+  el hash no cuadra y que conserva lo anterior junto al destino.
 - Firma HMAC, auditoría de cada acción y lista de contenedores protegidos.
 - Interfaz móvil primero, sin build step y compatible con una CSP estricta.
 
@@ -64,6 +66,7 @@ Para las acciones hace falta el agente de host: compílalo con `node --experimen
 |---|---|---|
 | v0.1 Espejo | Inventario, sondeos, métricas, registro | ✅ |
 | **v0.4 Operador** | Agente con verbos cerrados, acciones, auditoría, proxy de socket | ✅ |
+| **v0.5 Copias** | Copia, listado y restauración verificada por hash, con retención | ✅ |
 | v1.0 Directorio | Plantillas instalables, alta guiada, copias programadas | Planeada |
 | v1.5 Confiable | Restauración verificada, puente con chat | Planeada |
 | v2.0 Multisede | Varios servidores y clientes con RBAC | Planeada |

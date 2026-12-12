@@ -4,6 +4,8 @@
   "secretFile": "/etc/tkpanel/secret",
   "dockerUrl": "http://127.0.0.1:2375",
   "auditoria": "/var/log/tkpanel/auditoria.jsonl",
+  "copiasDir": "/var/tkpanel/copias",
+  "retencion": 7,
   "protegidas": [
     "hermes-agent",
     "tkpanel-dockerproxy"
@@ -12,7 +14,11 @@
     {
       "id": "mi-app",
       "contenedor": "mi-app",
-      "probe": "http://127.0.0.1:8080/"
+      "probe": "http://127.0.0.1:8080/",
+      "rutas": [
+        "/srv/mi-app"
+      ],
+      "retencion": 5
     }
   ]
 }

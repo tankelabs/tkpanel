@@ -3,6 +3,19 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.0] — 2026-12-12
+
+### Añadido
+
+- `backup`: empaqueta las rutas declaradas de una app en `datos.tar.gz` con manifiesto y
+  `sha256`, escribe primero un temporal y renombra al final, y aplica retención.
+- `copias`: lista las copias de una app con fecha, tamaño y número de ficheros.
+- `restore`: verifica el `sha256`, extrae en un directorio hermano del destino (renombrado
+  atómico), exige la app detenida y conserva lo anterior con el sufijo `.antes-de-<id>`.
+- Interfaz: botones «Copiar» y «Copias», con listado y restauración confirmada desde el móvil.
+- Pruebas: `agente/pruebas-copias.cjs`, 12 casos (copia, listado, hash, 409 con la app arriba,
+  404 de copia inexistente, 400 de id mal formado, 409 de archivo alterado).
+
 ## [0.4.1] — 2026-12-11
 
 ### Añadido

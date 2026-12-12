@@ -10,11 +10,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.4.1';
+const VERSION = '0.5.0';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
-const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'deploy', 'backup', 'restore']);
-const NO_IMPLEMENTADOS = new Set(['deploy', 'backup', 'restore']);
+const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
+const NO_IMPLEMENTADOS = new Set(['deploy']);
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
 
@@ -126,6 +126,155 @@ async function accion(app, verbo) {
   await docker('/containers/' + encodeURIComponent(app.contenedor) + '/' + mapa[verbo], { method: 'POST' });
 }
 
+// ---------- Copias ----------
+// Solo se tocan rutas que vienen de la configuración del agente. La petición
+// aporta el id de la app y, al restaurar, el id de la copia con formato cerrado.
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const corre = promisify(execFile);
+
+const COPIAS_DIR = cfg.copiasDir || '/var/tkpanel/copias';
+const RETENCION = Number.isInteger(cfg.retencion) && cfg.retencion > 0 ? cfg.retencion : 5;
+
+function sello(fecha = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${fecha.getUTCFullYear()}${p(fecha.getUTCMonth() + 1)}${p(fecha.getUTCDate())}-${p(fecha.getUTCHours())}${p(fecha.getUTCMinutes())}`;
+}
+
+function sha256De(archivo) {
+  return new Promise((ok, mal) => {
+    const h = crypto.createHash('sha256');
+    const s = fs.createReadStream(archivo);
+    s.on('data', (t) => h.update(t));
+    s.on('error', mal);
+    s.on('end', () => ok(h.digest('hex')));
+  });
+}
+
+function recorrer(dir, fn) {
+  const pila = [dir];
+  while (pila.length) {
+    const d = pila.pop();
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) pila.push(p); else fn(p);
+    }
+  }
+}
+
+// Las rutas se guardan sin la barra inicial: el archivo no depende del sistema
+// donde se hizo la copia.
+const miembro = (ruta) => ruta.replace(/^\/+/, '');
+
+function rutasDe(app) {
+  return Array.isArray(app.rutas) ? app.rutas.filter((r) => typeof r === 'string' && r.startsWith('/')) : [];
+}
+
+async function copiar(app) {
+  const rutas = rutasDe(app);
+  if (!rutas.length) throw Object.assign(new Error('la app no tiene rutas declaradas para copiar'), { codigo: 409 });
+  for (const r of rutas) if (!fs.existsSync(r)) throw Object.assign(new Error(`la ruta ${r} no existe`), { codigo: 409 });
+
+  const base = path.join(COPIAS_DIR, app.id);
+  fs.mkdirSync(base, { recursive: true });
+  const id = 'bk-' + sello();
+  const destino = path.join(base, id);
+  if (fs.existsSync(destino)) throw Object.assign(new Error(`ya hay una copia con el id ${id}`), { codigo: 409 });
+
+  const t0 = Date.now();
+  fs.mkdirSync(destino, { recursive: true });
+  const archivo = path.join(destino, 'datos.tar.gz');
+  const temporal = archivo + '.parcial';
+  const args = ['-czf', temporal, '--one-file-system'];
+  for (const r of rutas) args.push('-C', '/', miembro(r));
+  await corre('tar', args, { timeout: 10 * 60 * 1000 });
+  fs.renameSync(temporal, archivo);
+
+  let bytesOrigen = 0;
+  let ficheros = 0;
+  for (const r of rutas) {
+    if (fs.statSync(r).isDirectory()) recorrer(r, (p) => { bytesOrigen += fs.statSync(p).size; ficheros += 1; });
+    else { bytesOrigen += fs.statSync(r).size; ficheros += 1; }
+  }
+
+  const manifiesto = {
+    id, app: app.id, creada: new Date().toISOString(), rutas,
+    bytesCopia: fs.statSync(archivo).size, bytesOrigen, ficheros,
+    sha256: await sha256De(archivo)
+  };
+  fs.writeFileSync(path.join(destino, 'copia.json'), JSON.stringify(manifiesto, null, 2) + '\n');
+
+  const todas = fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{4}$/.test(n)).sort().reverse();
+  const borradas = todas.slice(RETENCION);
+  for (const n of borradas) fs.rmSync(path.join(base, n), { recursive: true, force: true });
+
+  return { ...manifiesto, ms: Date.now() - t0, borradas };
+}
+
+function listar(app) {
+  const base = path.join(COPIAS_DIR, app.id);
+  if (!fs.existsSync(base)) return [];
+  return fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{4}$/.test(n)).sort().reverse().map((n) => {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(base, n, 'copia.json'), 'utf8'));
+      return { id: m.id, creada: m.creada, bytes: m.bytesCopia, ficheros: m.ficheros, rutas: m.rutas.length };
+    } catch {
+      return { id: n, creada: null, bytes: null, ficheros: null, rutas: null, incompleta: true };
+    }
+  });
+}
+
+// Restauración: hash primero, extracción en un directorio hermano de la ruta
+// destino (mismo sistema de archivos, renombrado atómico), recuento de ficheros
+// y solo entonces el cambio. Lo anterior no se borra: queda con .antes-de-<id>.
+async function restaurar(app, backupId) {
+  const rutas = rutasDe(app);
+  if (!rutas.length) throw Object.assign(new Error('la app no tiene rutas declaradas'), { codigo: 409 });
+
+  const origen = path.join(COPIAS_DIR, app.id, backupId);
+  const archivo = path.join(origen, 'datos.tar.gz');
+  if (!fs.existsSync(archivo)) throw Object.assign(new Error(`la copia ${backupId} no existe`), { codigo: 404 });
+
+  let manifiesto;
+  try {
+    manifiesto = JSON.parse(fs.readFileSync(path.join(origen, 'copia.json'), 'utf8'));
+  } catch {
+    throw Object.assign(new Error('la copia no tiene manifiesto legible'), { codigo: 409 });
+  }
+
+  const t0 = Date.now();
+  if (await sha256De(archivo) !== manifiesto.sha256) {
+    throw Object.assign(new Error('la copia está dañada: el hash no coincide'), { codigo: 409 });
+  }
+
+  const montaje = path.join(path.dirname(rutas[0]), '.tkpanel-restaurar-' + backupId);
+  fs.rmSync(montaje, { recursive: true, force: true });
+  fs.mkdirSync(montaje, { recursive: true });
+  await corre('tar', ['-xzf', archivo, '-C', montaje], { timeout: 10 * 60 * 1000 });
+
+  for (const r of rutas) {
+    if (!fs.existsSync(path.join(montaje, miembro(r)))) {
+      fs.rmSync(montaje, { recursive: true, force: true });
+      throw Object.assign(new Error(`la copia no contiene ${r}`), { codigo: 409 });
+    }
+  }
+
+  const anteriores = [];
+  for (const r of rutas) {
+    const extraida = path.join(montaje, miembro(r));
+    if (fs.existsSync(r)) {
+      const previa = r + '.antes-de-' + backupId;
+      fs.rmSync(previa, { recursive: true, force: true });
+      fs.renameSync(r, previa);
+      anteriores.push(previa);
+    }
+    fs.renameSync(extraida, r);
+  }
+  fs.rmSync(montaje, { recursive: true, force: true });
+
+  return { ok: true, app: app.id, backup_id: backupId, restauradas: rutas, anteriores, ficheros: manifiesto.ficheros, ms: Date.now() - t0 };
+}
+
 // ---------- Verbos ----------
 async function ejecutar(verbo, datos) {
   const app = APPS.get(datos.app);
@@ -171,6 +320,22 @@ async function ejecutar(verbo, datos) {
     }
     const salida = lineas.length ? lineas : crudo.toString('utf8').split('\n').filter((l) => l.trim());
     return { ok: true, app: app.id, contenedor: app.contenedor, lines: salida.slice(-n) };
+  }
+
+  if (verbo === 'copias') {
+    return { ok: true, app: app.id, copias: listar(app) };
+  }
+
+  if (verbo === 'backup') {
+    return { ok: true, ...(await copiar(app)) };
+  }
+
+  if (verbo === 'restore') {
+    const c = await contenedor(app);
+    if (c.State && c.State.Running) {
+      throw Object.assign(new Error('para la app antes de restaurar: el contenedor sigue corriendo'), { codigo: 409 });
+    }
+    return { ok: true, ...(await restaurar(app, datos.backup_id)) };
   }
 
   if (NO_IMPLEMENTADOS.has(verbo)) {

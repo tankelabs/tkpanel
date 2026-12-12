@@ -49,20 +49,29 @@ Diseñado para correr en el VPS Hostinger como servicio de `systemd`, escuchando
 - **Body:** `{ "app": "trail" }`
 - **Respuesta (200 OK):** `{ "ok": true, "action": "restart", "app": "trail", "ms": 890 }`
 
+### `copias` — Listar copias de una app
+- **Método:** `POST /api/v1/copias`
+- **Body:** `{ "app": "mi-app" }`
+- **Respuesta (200 OK):** `{ "ok": true, "app": "mi-app", "copias": [{ "id": "bk-20261212-0252", "creada": "…", "bytes": 243, "ficheros": 3, "rutas": 1 }] }`
+
+### `backup` — Copiar los datos de una app
+- **Método:** `POST /api/v1/backup`
+- **Body:** `{ "app": "mi-app" }`
+- Solo copia las rutas declaradas en la configuración del agente (`rutas`). Una app sin rutas responde 409.
+- **Respuesta (200 OK):** `{ "ok": true, "id": "bk-20261212-0252", "bytesCopia": 243, "bytesOrigen": 10, "ficheros": 3, "sha256": "…", "rutas": ["/srv/app"], "ms": 41, "borradas": [] }`
+
+### `restore` — Restaurar una copia verificada
+- **Método:** `POST /api/v1/restore`
+- **Body:** `{ "app": "mi-app", "backup_id": "bk-20261212-0252" }`
+- Se comprueba el `sha256` del archivo antes de extraer nada; si no coincide, 409 y no se toca el disco.
+- La app tiene que estar **detenida**: si el contenedor corre, 409.
+- El contenido anterior no se borra: queda al lado con el sufijo `.antes-de-<id>`.
+- **Respuesta (200 OK):** `{ "ok": true, "backup_id": "bk-20261212-0252", "restauradas": ["/srv/app"], "anteriores": ["/srv/app.antes-de-bk-20261212-0252"], "ficheros": 3, "ms": 19 }`
+
 ### `deploy` — Desplegar versión o actualizar
 - **Método:** `POST /api/v1/deploy`
-- **Body:** `{ "app": "shipped", "version": "1.2.0" }`
-- **Respuesta (200 OK):** `{ "ok": true, "action": "deploy", "app": "shipped", "version": "1.2.0" }`
-
-### `backup` — Ejecutar copia de seguridad
-- **Método:** `POST /api/v1/backup`
-- **Body:** `{ "app": "bodegacontrol" }`
-- **Respuesta (200 OK):** `{ "ok": true, "action": "backup", "app": "bodegacontrol", "size": "318 MB", "ms": 1400 }`
-
-### `restore` — Restaurar copia verificada
-- **Método:** `POST /api/v1/restore`
-- **Body:** `{ "app": "bodegacontrol", "backup_id": "bk-20261210-0700" }`
-- **Respuesta (200 OK):** `{ "ok": true, "action": "restore", "app": "bodegacontrol", "verified": true }`
+- **Body:** `{ "app": "mi-app", "version": "1.2.0" }`
+- **Respuesta:** `501` — llega en una versión posterior. Hoy el agente lo anuncia en lugar de fingirlo.
 
 ---
 
