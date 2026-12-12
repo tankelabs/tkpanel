@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TKPanel · esqueleto · vista previa</title>
+<link rel="stylesheet" href="esqueleto.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="logo"><span class="mark">TK</span> TKPanel</div>
+  <span class="pill">vista previa</span>
+</header>
+
+<div class="intro">
+  <h1>Cascarón, módulos y tu capa</h1>
+  <p>Maqueta sin datos reales. Cambia de estado para ver qué aparece en cada caso.</p>
+  <div class="modos">
+    <button class="chip on" data-modo="pelado">Recién instalado</button>
+    <button class="chip" data-modo="modulos">Con módulos</button>
+    <button class="chip" data-modo="mio">Tu VPS</button>
+  </div>
+</div>
+
+<nav class="tabs" id="tabs"></nav>
+<main id="vista"></main>
+
+<section class="modulos" id="modulos">
+  <div class="sect"><h2>Módulos</h2><span class="n" id="n-mod">—</span></div>
+  <div class="grid" id="lista-modulos"></div>
+  <p class="pie">El esqueleto son las siete vistas. Todo lo demás es un módulo que se añade y se puede quitar.</p>
+</section>
+
+<script src="esqueleto.js"></script>
+</body>
+</html>

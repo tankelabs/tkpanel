@@ -3,6 +3,22 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.0] — 2026-12-12
+
+### Añadido
+
+- Clasificación de contenedores: dónde vive el estado (`fuera`, `dentro`, `memoria`), qué publica y
+  dónde, privilegios, socket de Docker, límites, y si cumple la política de laboratorio, con la lista
+  de lo que le falta. Se expone en el verbo `contenedores` y el panel lo muestra en etiquetas.
+- `nucleo/`: servidor propio del panel. Sirve la interfaz y guarda el acceso con TOTP, diez códigos
+  de recuperación de un solo uso, sesión con «recordar dispositivo», bloqueo tras cinco intentos,
+  CSRF, re-autenticación para verbos destructivos y registro de accesos. 21 pruebas.
+
+### Cambiado
+
+- El repositorio deja de ser solo un puente que otra aplicación importa: incluye el servidor que
+  se ejecuta. El puente se queda como modo heredado para quien ya tenga un panel con sesión.
+
 ## [0.7.1] — 2026-12-12
 
 ### Cambiado

@@ -724,9 +724,17 @@ function pintarContenedores() {
   avisarDesaparecidos(lista);
   caja.innerHTML = lista.map((c) => {
     const estadoCls = c.estado === 'running' ? 'arriba' : 'sin';
+    const k = c.clasificacion || null;
     const etiquetas = [
       c.declarada ? '<span class="ct-nota">es tarjeta</span>' : '',
-      c.protegido ? '<span class="ct-nota">protegido</span>' : ''
+      c.protegido ? '<span class="ct-nota">protegido</span>' : '',
+      k ? `<span class="ct-nota ${k.datos === 'fuera' ? 'ok' : 'aviso'}" title="${esc(k.motivoDatos || '')}">${
+        k.datos === 'fuera' ? 'datos fuera' : k.datos === 'memoria' ? 'en memoria' : 'datos dentro'}</span>` : '',
+      k && k.laboratorio ? '<span class="ct-nota ok">laboratorio</span>' : '',
+      k && k.red && k.red.expuestos.length ? '<span class="ct-nota mal">público</span>' : '',
+      k && k.privilegiado ? '<span class="ct-nota mal">privilegiado</span>' : '',
+      k && k.socket ? '<span class="ct-nota mal">socket</span>' : '',
+      k && (!k.limites.memoria || !k.limites.procesos) ? '<span class="ct-nota aviso">sin límites</span>' : ''
     ].join('');
     return `<article class="app${c.protegido ? ' protegida' : ''}">
       <div class="hd">
