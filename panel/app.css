@@ -239,3 +239,25 @@ h1{font-size:19px;font-weight:620;letter-spacing:-.3px;margin:18px 0 3px}
 .alta button{justify-self:start;margin-top:4px;padding:10px 16px;border-radius:10px;border:1px solid rgba(61,220,151,.4);background:rgba(61,220,151,.12);color:var(--ok);font-weight:600}
 pre.cmd{white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.4);border:1px solid var(--line);border-radius:10px;padding:12px;font:11px/1.55 var(--mono);color:var(--dim);margin:8px 0}
 #alta-copiar{padding:9px 14px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-weight:600}
+
+/* Cursos: filas compactas, filtros y búsqueda (pensado para veinte o más) */
+.cursosBarra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 12px}
+.cursosBarra[hidden]{display:none}
+.cursosBarra input{flex:1 1 220px;min-width:160px;background:#0d1117;border:1px solid rgba(255,255,255,.12);color:#e6edf3;border-radius:9px;padding:9px 11px;font-size:13px}
+.cursosBarra input:focus{outline:none;border-color:#3ddc97}
+.cursosFiltros{display:flex;gap:6px;flex-wrap:wrap}
+.cursosFiltros button{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);color:#a8b0bf;border-radius:999px;padding:7px 12px;font-size:12px;cursor:pointer}
+.cursosFiltros button.on{background:rgba(61,220,151,.16);border-color:rgba(61,220,151,.45);color:#7ee2b0}
+.cursoFila{position:relative;display:grid;grid-template-columns:1fr auto;gap:2px 12px}
+.cursoFila b{grid-column:1}
+.cursoFila span{grid-column:1;font-size:11.5px}
+.cursoFila .barra{grid-column:1;margin-top:6px}
+.cursoFila .cursoPct{grid-column:2;grid-row:1/span 2;align-self:center;font-style:normal;font-weight:700;font-size:15px;color:#7ee2b0}
+.cursoVolver{margin:0 0 10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#c9d1d9;border-radius:8px;padding:6px 11px;font-size:12px;cursor:pointer}
+.cursoVolver:hover{border-color:rgba(61,220,151,.45);color:#7ee2b0}
+
+/* Estado de copia en la tarjeta */
+.copia{font:10.5px/1 var(--mono);padding:3px 7px;border-radius:6px;border:1px solid var(--line2);color:var(--dim2);margin-left:auto}
+.copia.ok{color:var(--ok);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.08)}
+.copia.warn{color:var(--warn);border-color:rgba(240,185,84,.35);background:rgba(240,185,84,.08)}
+.copia.bad{color:var(--bad);border-color:rgba(242,105,92,.4);background:rgba(242,105,92,.1)}

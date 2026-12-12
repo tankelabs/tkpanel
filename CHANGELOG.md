@@ -3,6 +3,17 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.6.1] — 2026-12-12
+
+### Añadido
+
+- Cada tarjeta con copias muestra la antigüedad de la última («copia hace 2 h»), en verde si
+  es reciente y en ámbar si pasa de 36 h.
+- Panel de avisos «Copia con problemas» cuando el temporizador registró un error posterior a
+  la última copia buena, con la hora y el motivo exacto.
+- El estado se calcula en el panel con el verbo `copias` y la auditoría: sin binario nuevo y
+  sin reiniciar nada.
+
 ## [0.6.0] — 2026-12-12
 
 ### Añadido

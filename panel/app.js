@@ -57,6 +57,27 @@ function textoEstado(a) {
   return { cls: 'error', txt: '⚠ ' + (a.codigo || 'error') };
 }
 
+const a_nombre = (id) => (estado.datos?.apps || []).find((a) => a.id === id)?.nombre || id;
+
+const haceTiempo = (ts) => {
+  if (!ts) return '—';
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 3600) return `hace ${Math.max(1, Math.round(s / 60))} min`;
+  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+  return `hace ${Math.round(s / 86400)} d`;
+};
+
+// Estado de copia de una app, según lo que reporta el agente.
+function copiaDe(id) {
+  const c = (estado.salud?.apps || []).find((x) => x.id === id);
+  if (!c) return null;
+  const creada = c.ultima ? Date.parse(c.ultima.creada) : 0;
+  if (c.fallo && c.fallo.ts > creada) return { cls: 'bad', txt: 'copia falló' };
+  if (!c.ultima) return null;
+  const edad = Date.now() - creada;
+  return { cls: edad > 36 * 3600e3 ? 'warn' : 'ok', txt: 'copia ' + haceTiempo(creada) };
+}
+
 function tarjeta(a) {
   const e = textoEstado(a);
   const max = Math.max(1, ...a.historial.map((h) => h.ms || 1));
@@ -82,6 +103,7 @@ function tarjeta(a) {
     <div class="meta">
       ${a.puerto ? `<span>${a.puerto}</span><span>·</span>` : ''}
       <span>${esc(a.tipo)}</span><span>·</span><span>${esc(a.acceso)}</span>
+      ${(() => { const c = copiaDe(a.id); return c ? `<span class="copia ${c.cls}">${esc(c.txt)}</span>` : ''; })()}
       <span class="spark">${barras}</span>
     </div>
     <div class="acts">
@@ -125,12 +147,23 @@ function pintarPanel() {
 
   // avisos reales
   const fallos = d.apps.filter((a) => a.estado !== 'arriba' && a.estado !== 'sin agente');
-  $('#avisos').innerHTML = fallos.length ? `<div class="box" id="aviso-box">
+  const copFallos = (estado.salud?.apps || []).filter((c) => {
+    const creada = c.ultima ? Date.parse(c.ultima.creada) : 0;
+    return c.fallo && c.fallo.ts > creada;
+  });
+  const bloqueCopias = copFallos.length ? `<div class="box mt" id="aviso-copias">
+      <h3>Copia con problemas <span>${copFallos.length}</span></h3>
+      ${copFallos.map((c) => `<div class="act"><time>${esc(hora(c.fallo.ts))}</time>
+        <div><div class="t">${esc(a_nombre(c.id))}</div>
+        <div class="who">${esc(c.fallo.detalle || 'error sin detalle')}</div></div></div>`).join('')}
+    </div>` : '';
+
+  $('#avisos').innerHTML = (fallos.length ? `<div class="box" id="aviso-box">
       <h3>Avisos abiertos <span>${fallos.length}</span></h3>
       ${fallos.map((a) => `<div class="act"><time>${esc(hora(d.generado))}</time>
         <div><div class="t">${esc(a.nombre)}: ${esc(a.estado)}</div>
         <div class="who">${esc(a.error || ('HTTP ' + (a.codigo || '?')))} · ${a.ms} ms</div></div></div>`).join('')}
-    </div>` : '';
+    </div>` : '') + bloqueCopias;
 
   // negocios
   const porNegocio = {};
@@ -249,15 +282,12 @@ async function cargarCursos() {
     }
     nota.hidden = true;
     estado.cursos = cursos;
-    lista.innerHTML = cursos.map((c) => {
-      const k = encodeURIComponent(c.key);
-      return '<a class="enlace" data-curso="' + k + '" href="/trail/?board=' + k + '&view=curso">' +
-        '<b>' + esc(c.title) + '</b>' +
-        '<span>' + c.modulos + ' módulos · ' + c.practicas + ' prácticas · ' +
-        (c.laboratorios || 0) + ' laboratorios · ' + c.pct + '% hecho</span>' +
-        '<i class="barra"><u style="width:' + Math.max(0, Math.min(100, c.pct)) + '%"></u></i>' +
-        '</a>';
-    }).join('');
+    estado.filtro = estado.filtro || 'todos';
+    estado.busqueda = estado.busqueda || '';
+    // Con pocos cursos la barra sobra; a partir de ocho, buscar y filtrar ahorra scroll.
+    const barra = $('#cursos-barra');
+    if (barra) barra.hidden = cursos.length < 8;
+    pintarListaCursos();
   } catch (e) {
     n.textContent = '—';
     nota.hidden = false;
@@ -266,6 +296,43 @@ async function cargarCursos() {
   }
 }
 
+
+
+// La lista de cursos: filas compactas, con filtro y búsqueda cuando hay muchos.
+function pintarListaCursos() {
+  const lista = $('#lista-cursos');
+  if (!lista) return;
+  const q = (estado.busqueda || '').trim().toLowerCase();
+  const f = estado.filtro || 'todos';
+  const pasa = (c) => {
+    const pct = Number(c.pct) || 0;
+    const hechas = Number(c.hechas) || 0;
+    const pract = Number(c.practicas) || 0;
+    if (f === 'hecho' && pct < 100) return false;
+    if (f === 'sinempezar' && hechas > 0) return false;
+    if (f === 'encurso' && !(hechas > 0 && pct < 100)) return false;
+    if (q && !(String(c.title || '') + ' ' + String(c.description || '')).toLowerCase().includes(q)) return false;
+    return pract >= 0;
+  };
+  const peso = (c) => { const p = Number(c.pct) || 0; return p >= 100 ? 2 : (p > 0 ? 0 : 1); };
+  const visibles = (estado.cursos || []).filter(pasa)
+    .slice().sort((a, b) => peso(a) - peso(b) || (Number(b.pct) || 0) - (Number(a.pct) || 0));
+  if (!visibles.length) {
+    lista.innerHTML = '<div class="pend">Ningún curso coincide con ese filtro.</div>';
+    return;
+  }
+  lista.innerHTML = visibles.map((c) => {
+    const k = encodeURIComponent(c.key);
+    const pct = Math.max(0, Math.min(100, Number(c.pct) || 0));
+    return '<a class="enlace cursoFila" data-curso="' + k + '" href="/trail/?board=' + k + '&view=curso">' +
+      '<b>' + esc(c.title) + '</b>' +
+      '<span>' + (c.modulos || 0) + ' módulos · ' + (c.practicas || 0) + ' prácticas · ' +
+      (c.laboratorios || 0) + ' laboratorios · ' + (c.hechas || 0) + ' hechas</span>' +
+      '<i class="barra"><u style="width:' + pct + '%"></u></i>' +
+      '<em class="cursoPct">' + pct + '%</em>' +
+      '</a>';
+  }).join('');
+}
 
 // Abre el curso aquí mismo: el dibujo lo pone /trail/curso.js, el mismo que usa Trail.
 function abrirCurso(key) {
@@ -280,6 +347,12 @@ function abrirCurso(key) {
   }
   caja.hidden = false;
   Curso.pintar(caja, c, { etiqueta: 'Curso' });
+  const volver = document.createElement('button');
+  volver.type = 'button';
+  volver.className = 'cursoVolver';
+  volver.textContent = '← Todos los cursos';
+  volver.onclick = () => { caja.hidden = true; caja.innerHTML = ''; $('#lista-cursos')?.scrollIntoView({ block: 'start' }); };
+  caja.prepend(volver);
   const pie = document.createElement('p');
   pie.className = 'curso-pie';
   const a = document.createElement('a');
@@ -298,6 +371,13 @@ document.addEventListener('click', (ev) => {
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b === nav));
     for (const v of ['panel', 'registro', 'enlaces', 'directorio', 'acerca']) $('#' + v).hidden = v !== estado.vista;
     if (estado.vista === 'enlaces') cargarCursos();
+    return;
+  }
+  const filtro = ev.target.closest('[data-filtro]');
+  if (filtro) {
+    estado.filtro = filtro.dataset.filtro;
+    document.querySelectorAll('#cursos-filtros button').forEach((b) => b.classList.toggle('on', b === filtro));
+    pintarListaCursos();
     return;
   }
   const curso = ev.target.closest('[data-curso]');
@@ -321,6 +401,11 @@ document.addEventListener('click', (ev) => {
     return;
   }
   if (ev.target.closest('#refrescar')) cargar();
+});
+
+$('#cursos-buscar')?.addEventListener('input', (ev) => {
+  estado.busqueda = ev.target.value || '';
+  pintarListaCursos();
 });
 
 $('#q')?.addEventListener('input', (ev) => {
@@ -471,6 +556,32 @@ async function ejecutarRestaurar(idApp, idCopia) {
   refrescarAcciones();
 }
 
+// Salud de las copias sin pedir nada nuevo al agente: el verbo `copias` da la
+// última copia de cada app y la auditoría dice si el temporizador falló.
+async function cargarSaludCopias(filas) {
+  const apps = (estado.datos?.apps || []).filter((a) => a.gestion === 'host');
+  if (!apps.length) { estado.salud = { apps: [] }; return; }
+  const salida = [];
+  for (const a of apps) {
+    try {
+      const { codigo, json } = await post('copias', { app: a.id });
+      if (codigo >= 400) { salida.push({ id: a.id, rutas: 0, ultima: null, fallo: null }); continue; }
+      const ultima = (json.copias || [])[0] || null;
+      const fallo = (filas || []).find((f) => f.verbo === 'backup' && f.app === a.id && f.resultado === 'error') || null;
+      salida.push({
+        id: a.id,
+        rutas: (ultima ? 1 : 0) || 1,
+        ultima: ultima ? { id: ultima.id, creada: ultima.creada, bytes: ultima.bytes } : null,
+        fallo: fallo ? { ts: fallo.ts, detalle: fallo.detalle } : null
+      });
+    } catch {
+      salida.push({ id: a.id, rutas: 1, ultima: null, fallo: null });
+    }
+  }
+  estado.salud = { apps: salida };
+  if (estado.datos) pintarTodo();
+}
+
 async function refrescarAcciones() {
   try {
     const r = await fetch('/api/tkpanel/auditoria', { cache: 'no-store', credentials: 'same-origin' });
@@ -483,6 +594,7 @@ async function refrescarAcciones() {
     if (!r.ok) throw new Error('sin agente');
     const { filas } = await r.json();
     estado.agente = true;
+    await cargarSaludCopias(filas);
     $('#estado-agente').textContent = 'conectado';
     $('#acciones').innerHTML = filas.length ? filas.slice(0, 6).map((f) => `<div class="act2">
         <time>${esc(new Date(f.ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))}</time>
