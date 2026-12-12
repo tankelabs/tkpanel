@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.6';
+const VERSION = '0.5.7';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -674,8 +674,29 @@ function validar(verbo, datos) {
   return null;
 }
 
-// Modo de comprobación previa: no abre el puerto, solo informa.
-if (process.argv.includes('--diagnostico')) {
+// Copia programada: recorre todas las apps con rutas y sale. Pensado para un
+// temporizador de systemd, sin pasar por la red ni por el panel.
+if (process.argv.includes('--copia')) {
+  (async () => {
+    let fallos = 0;
+    for (const app of APPS.values()) {
+      if (!rutasDe(app).length) {
+        console.log(`SALTA ${app.id}: sin rutas declaradas`);
+        continue;
+      }
+      try {
+        const r = await copiar(app);
+        console.log(`OK    ${app.id} ${r.id} · ${r.ficheros} ficheros · ${r.bytesCopia} bytes · ${r.ms} ms`);
+        auditar('backup', app.id, 'ok', `${r.id} ${r.ficheros} ficheros`, 'temporizador');
+      } catch (e) {
+        fallos += 1;
+        console.log(`FALLA ${app.id}: ${e.message}`);
+        auditar('backup', app.id, 'error', e.message, 'temporizador');
+      }
+    }
+    process.exit(fallos ? 1 : 0);
+  })();
+} else if (process.argv.includes('--diagnostico')) {
   diagnostico();
 } else {
 

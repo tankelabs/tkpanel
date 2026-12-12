@@ -3,6 +3,13 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.7] — 2026-12-12
+
+### Añadido
+
+- `--copia`: copia todas las apps con rutas declaradas y sale, pensado para un temporizador de
+  systemd. Registra cada copia en la auditoría con origen `temporizador`.
+
 ## [0.5.6] — 2026-12-12
 
 ### Añadido

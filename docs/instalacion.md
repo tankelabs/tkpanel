@@ -103,6 +103,22 @@ listado en `ReadWritePaths`. La carpeta de trabajo del agente (`/var/tkpanel`) d
 siendo de root: si se cambia de dueño, el servicio pierde la escritura porque no tiene
 `CAP_DAC_OVERRIDE`.
 
+## Copia diaria automática
+
+El agente tiene un modo `--copia` que recorre todas las apps con rutas declaradas y sale. Se
+engancha a un temporizador de systemd, sin `cron` y sin pasar por el panel:
+
+```bash
+sudo sh -c 'sed "s#^ExecStart=.*#ExecStart=/usr/local/bin/tkpanel-agent --copia#; s#^Type=.*#Type=oneshot#; s#^Restart=.*#Restart=no#" /etc/systemd/system/tkpanel-agent.service > /etc/systemd/system/tkpanel-copia.service'
+```
+
+```bash
+sudo sh -c 'printf "%s\n" "[Unit]" "Description=TKPanel copia diaria de las apps" "" "[Timer]" "OnCalendar=*-*-* 04:00:00" "Persistent=true" "RandomizedDelaySec=15m" "" "[Install]" "WantedBy=timers.target" > /etc/systemd/system/tkpanel-copia.timer; systemctl daemon-reload; systemctl enable --now tkpanel-copia.timer'
+```
+
+`Persistent=true` recupera la copia si el servidor estaba apagado a esa hora. Cada ejecución
+queda en la auditoría con origen `temporizador`.
+
 ## El proxy
 
 `docker-socket-proxy.yml` permite inspeccionar contenedores, leer registros y
