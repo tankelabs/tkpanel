@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.1';
+const VERSION = '0.5.2';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -289,11 +289,13 @@ async function copiar(app) {
   if (fs.existsSync(destino)) throw Object.assign(new Error(`ya hay una copia con el id ${id}`), { codigo: 409 });
 
   const t0 = Date.now();
-  fs.mkdirSync(destino, { recursive: true });
-  const archivo = path.join(destino, 'datos.tar.gz');
-  const temporal = archivo + '.parcial';
-  await empaquetar(rutas, temporal);
-  fs.renameSync(temporal, archivo);
+  // Se trabaja en un directorio temporal y se renombra al final: si algo falla
+  // a medias no queda una copia a nombre definitivo ni un manifiesto huérfano.
+  const trabajo = destino + '.parcial';
+  fs.rmSync(trabajo, { recursive: true, force: true });
+  fs.mkdirSync(trabajo, { recursive: true });
+  const archivo = path.join(trabajo, 'datos.tar.gz');
+  await empaquetar(rutas, archivo);
 
   let bytesOrigen = 0;
   let ficheros = 0;
@@ -307,7 +309,8 @@ async function copiar(app) {
     bytesCopia: fs.statSync(archivo).size, bytesOrigen, ficheros,
     sha256: await sha256De(archivo)
   };
-  fs.writeFileSync(path.join(destino, 'copia.json'), JSON.stringify(manifiesto, null, 2) + '\n');
+  fs.writeFileSync(path.join(trabajo, 'copia.json'), JSON.stringify(manifiesto, null, 2) + '\n');
+  fs.renameSync(trabajo, destino);
 
   const todas = fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{6}$/.test(n)).sort().reverse();
   const borradas = todas.slice(RETENCION);

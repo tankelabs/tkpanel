@@ -47,7 +47,12 @@ const alto = (ms, max) => Math.min(8, Math.max(1, Math.round((ms / (max || 1)) *
 
 function textoEstado(a) {
   if (a.estado === 'arriba') return { cls: 'arriba', txt: '● ' + (a.ms ? a.ms + ' ms' : 'ok') };
-  if (a.estado === 'sin agente') return { cls: 'sin', txt: 'sin agente' };
+  if (a.estado === 'sin agente') {
+    // Un contenedor del host ya tiene agente: se dice, en vez de dejarlo como
+    // «sin agente» para siempre porque el sondeo HTTP no lo alcanza.
+    if (a.gestion === 'host' && estado.agente === true) return { cls: 'arriba', txt: 'con agente' };
+    return { cls: 'sin', txt: 'sin agente' };
+  }
   if (a.estado === 'sin respuesta') return { cls: 'nada', txt: 'sin respuesta' };
   return { cls: 'error', txt: '⚠ ' + (a.codigo || 'error') };
 }
@@ -68,7 +73,7 @@ function tarjeta(a) {
       ${a.puerto ? `<div><span>puerto</span><span>${a.puerto}</span></div>` : ''}
     </div>` : '';
 
-  return `<article class="app ${a.estado === 'sin agente' ? 'sinagente' : ''}" data-negocio="${esc(a.negocio)}">
+  return `<article class="app ${(a.estado === 'sin agente' && !(a.gestion === 'host' && estado.agente === true)) ? 'sinagente' : ''}" data-negocio="${esc(a.negocio)}">
     <div class="hd">
       <div class="ico">${esc(a.nombre.slice(0, 1).toUpperCase())}</div>
       <div><div class="nm">${esc(a.nombre)}</div><div class="biz">${esc(NEGOCIOS[a.negocio] || a.negocio)}</div></div>

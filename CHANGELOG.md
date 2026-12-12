@@ -3,6 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.2] — 2026-12-12
+
+### Corregido
+
+- La copia se arma en un directorio `.parcial` y se renombra al terminar: un fallo a medias
+  ya no deja una copia «incompleta» con nombre definitivo en el listado.
+- La tarjeta de un contenedor del host muestra «con agente» cuando el agente responde, en vez
+  de «sin agente» para siempre.
+
 ## [0.5.1] — 2026-12-12
 
 ### Corregido
