@@ -61,6 +61,20 @@ Debe estar `active (running)`, escuchar **solo** en la IP interna de Docker, y r
 - Los contenedores de la lista `protegidas` no se tocan nunca.
 - `deploy`, `backup` y `restore` responden 501: llegan en la v1.0.
 
+## Comprobar antes de tocar
+
+El agente trae un modo de solo lectura que verifica, **dentro del mismo sandbox del servicio**,
+todo lo que necesita: identidad, configuración, secreto, escritura en sus carpetas, lectura y
+escritura de las rutas de cada app, si puede devolver el dueño original y si el proxy de Docker
+responde.
+
+```bash
+sudo sh -c 'sed "s#^ExecStart=.*#ExecStart=/usr/local/bin/tkpanel-agent --diagnostico#; s#^Type=.*#Type=oneshot#; s#^Restart=.*#Restart=no#" /etc/systemd/system/tkpanel-agent.service > /etc/systemd/system/tkpanel-diag.service; systemctl daemon-reload; systemctl start tkpanel-diag; journalctl -u tkpanel-diag --no-pager -o cat | tail -15; rm -f /etc/systemd/system/tkpanel-diag.service; systemctl daemon-reload'
+```
+
+Sale una lista `OK / AVISO / FALLA` y el recuento. Cualquier `FALLA` explica por sí sola qué
+falta, sin abrir el servicio ni tocar datos.
+
 ## Copias y restauración
 
 Cada app declara en la configuración las rutas que se copian:

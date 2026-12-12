@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.5';
+const VERSION = '0.5.6';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -53,6 +53,89 @@ const SECRETO = (() => {
 })();
 
 const nonces = new Map();
+
+// ---------- Diagnóstico ----------
+// Comprueba, desde el mismo sandbox en que corre el servicio, todo lo que el
+// agente necesita de verdad. Es de solo lectura sobre los datos: escribe y borra
+// únicamente ficheros temporales en las carpetas donde luego trabajará.
+async function diagnostico() {
+  const filas = [];
+  const anota = (estado, nombre, detalle) => filas.push({ estado, nombre, detalle });
+
+  anota('ok', 'identidad', `uid=${process.getuid?.()} gid=${process.getgid?.()} grupos=${(process.getgroups?.() || []).join(',')}`);
+
+  try {
+    fs.accessSync(RUTA_CONFIG, fs.constants.R_OK);
+    anota('ok', 'configuración', RUTA_CONFIG);
+  } catch {
+    anota('falla', 'configuración', 'no se puede leer ' + RUTA_CONFIG);
+  }
+
+  anota(SECRETO ? 'ok' : 'falla', 'secreto', SECRETO ? SECRETO.length + ' caracteres' : 'vacío: no hay firma posible');
+
+  for (const [nombre, dir] of [['copias', COPIAS_DIR], ['restauración', RESTAURAR_DIR]]) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const prueba = path.join(dir, '.prueba-' + process.pid);
+      fs.writeFileSync(prueba, 'x');
+      fs.rmSync(prueba, { force: true });
+      anota('ok', nombre, dir + ' escribible');
+    } catch (e) {
+      anota('falla', nombre, dir + ': ' + e.code);
+    }
+  }
+
+  for (const app of APPS.values()) {
+    const rutas = rutasDe(app);
+    if (!rutas.length) {
+      anota('aviso', `app ${app.id}`, 'sin rutas declaradas: no se puede copiar');
+      continue;
+    }
+    for (const r of rutas) {
+      let st;
+      try {
+        st = fs.statSync(r);
+      } catch (e) {
+        anota('falla', `app ${app.id}`, r + ': ' + e.code);
+        continue;
+      }
+      let escribe = 'sí';
+      try {
+        const prueba = path.join(r, '.prueba-' + process.pid);
+        fs.writeFileSync(prueba, 'x');
+        fs.rmSync(prueba, { force: true });
+      } catch (e) {
+        escribe = 'NO (' + e.code + ')';
+      }
+      let dueno = 'sí';
+      try {
+        const prueba = path.join(COPIAS_DIR, '.dueno-' + process.pid);
+        fs.writeFileSync(prueba, 'x');
+        fs.chownSync(prueba, st.uid, st.gid);
+        fs.rmSync(prueba, { force: true });
+      } catch (e) {
+        dueno = 'NO (' + e.code + ')';
+      }
+      anota(escribe.startsWith('NO') ? 'aviso' : 'ok', `app ${app.id}`, `${r} · dueño ${st.uid}:${st.gid} · escribe: ${escribe} · devolver dueño: ${dueno}`);
+    }
+  }
+
+  try {
+    const r = await fetch(DOCKER + '/version', { signal: AbortSignal.timeout(3000) });
+    // Lo que importa es que el proxy conteste: si responde, el camino hasta Docker existe.
+    anota(r.status < 500 ? 'ok' : 'falla', 'docker', `proxy ${DOCKER} → HTTP ${r.status}`);
+  } catch (e) {
+    anota('falla', 'docker', `proxy ${DOCKER} no responde (${e.name})`);
+  }
+
+  for (const f of filas) {
+    const marca = f.estado === 'ok' ? 'OK   ' : f.estado === 'aviso' ? 'AVISO' : 'FALLA';
+    console.log(`${marca}  ${f.nombre.padEnd(16)} ${f.detalle}`);
+  }
+  const fallas = filas.filter((f) => f.estado === 'falla').length;
+  console.log(`\n${filas.length - fallas}/${filas.length} comprobaciones sin fallo`);
+  process.exit(fallas ? 1 : 0);
+}
 
 function auditar(verbo, app, resultado, detalle, origen) {
   const linea = JSON.stringify({ ts: Date.now(), verbo, app, resultado, detalle, origen }) + '\n';
@@ -591,6 +674,11 @@ function validar(verbo, datos) {
   return null;
 }
 
+// Modo de comprobación previa: no abre el puerto, solo informa.
+if (process.argv.includes('--diagnostico')) {
+  diagnostico();
+} else {
+
 // ---------- Servidor ----------
 const servidor = http.createServer((req, res) => {
   const origen = (req.socket.remoteAddress || '').replace('::ffff:', '');
@@ -665,3 +753,4 @@ servidor.listen(PUERTO, BIND, () => {
   console.log(`tkpanel-agent ${VERSION} escuchando en ${BIND}:${PUERTO} · docker ${DOCKER} · ${APPS.size} app(s)`);
   if (!SECRETO) console.error('AVISO: sin secreto en ' + (cfg.secretFile || '/etc/tkpanel/secret') + ' todas las peticiones se rechazan');
 });
+}

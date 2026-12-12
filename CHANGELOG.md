@@ -3,6 +3,14 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.6] — 2026-12-12
+
+### Añadido
+
+- `--diagnostico`: comprueba desde el propio sandbox del servicio la identidad, la
+  configuración, el secreto, la escritura en sus carpetas, el acceso a las rutas de cada app,
+  la capacidad de devolver el dueño y el proxy de Docker. Solo lectura sobre los datos.
+
 ## [0.5.5] — 2026-12-12
 
 ### Corregido
