@@ -29,6 +29,7 @@ function comprobar(nombre, ok, detalle = '') {
 
 (async () => {
   const app = 'demo-app';
+  await verbo('up', { app }); // el doble de Docker arranca limpio en cada corrida
 
   // 1. Copia con el contenedor corriendo: permitida (no toca el contenedor).
   const b1 = await verbo('backup', { app });
@@ -61,7 +62,7 @@ function comprobar(nombre, ok, detalle = '') {
   comprobar('lo anterior se conserva', fs.existsSync(path.join(DATOS + '.antes-de-' + id)));
 
   // 6. Id inválido y copia inexistente
-  const r3 = await verbo('restore', { app, backup_id: 'bk-00000000-0000' });
+  const r3 = await verbo('restore', { app, backup_id: 'bk-00000000-000000' });
   comprobar('copia inexistente → 404', r3.codigo === 404, r3.json.error || '');
   const r4 = await verbo('restore', { app, backup_id: 'esto-no-es-un-id' });
   comprobar('id con formato raro → 400', r4.codigo === 400, r4.json.error || '');

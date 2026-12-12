@@ -3,6 +3,17 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.5.1] — 2026-12-12
+
+### Corregido
+
+- El empaquetado ya no llama a `tar`: se escribe y se lee ustar en Node. El sandbox de
+  systemd hacía fallar el binario externo con `ENOSYS` y la copia se negaba. Sin binarios
+  externos, la copia funciona en el servicio y el archivo sigue siendo un tar.gz normal
+  (se abre con `tar`, 7-Zip o lo que sea).
+- El identificador de copia incluye segundos (`bk-AAAAMMDD-HHMMSS`): dos copias en el mismo
+  minuto ya no chocan.
+
 ## [0.5.0] — 2026-12-12
 
 ### Añadido

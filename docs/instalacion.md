@@ -69,7 +69,7 @@ Cada app declara en la configuración las rutas que se copian:
 { "id": "mi-app", "contenedor": "mi-app", "rutas": ["/srv/mi-app"], "retencion": 5 }
 ```
 
-`backup` empaqueta esas rutas en `copiasDir/<app>/bk-AAAAMMDD-HHMM/datos.tar.gz`, con un
+`backup` empaqueta esas rutas en `copiasDir/<app>/bk-AAAAMMDD-HHMMSS/datos.tar.gz`, con un
 manifiesto (`copia.json`) que guarda rutas, recuento, tamaños y `sha256`. Se conservan las
 últimas `retencion` copias y las más viejas se borran.
 

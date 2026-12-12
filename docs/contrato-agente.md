@@ -52,21 +52,21 @@ Diseñado para correr en el VPS Hostinger como servicio de `systemd`, escuchando
 ### `copias` — Listar copias de una app
 - **Método:** `POST /api/v1/copias`
 - **Body:** `{ "app": "mi-app" }`
-- **Respuesta (200 OK):** `{ "ok": true, "app": "mi-app", "copias": [{ "id": "bk-20261212-0252", "creada": "…", "bytes": 243, "ficheros": 3, "rutas": 1 }] }`
+- **Respuesta (200 OK):** `{ "ok": true, "app": "mi-app", "copias": [{ "id": "bk-20261212-025213", "creada": "…", "bytes": 243, "ficheros": 3, "rutas": 1 }] }`
 
 ### `backup` — Copiar los datos de una app
 - **Método:** `POST /api/v1/backup`
 - **Body:** `{ "app": "mi-app" }`
 - Solo copia las rutas declaradas en la configuración del agente (`rutas`). Una app sin rutas responde 409.
-- **Respuesta (200 OK):** `{ "ok": true, "id": "bk-20261212-0252", "bytesCopia": 243, "bytesOrigen": 10, "ficheros": 3, "sha256": "…", "rutas": ["/srv/app"], "ms": 41, "borradas": [] }`
+- **Respuesta (200 OK):** `{ "ok": true, "id": "bk-20261212-025213", "bytesCopia": 243, "bytesOrigen": 10, "ficheros": 3, "sha256": "…", "rutas": ["/srv/app"], "ms": 41, "borradas": [] }`
 
 ### `restore` — Restaurar una copia verificada
 - **Método:** `POST /api/v1/restore`
-- **Body:** `{ "app": "mi-app", "backup_id": "bk-20261212-0252" }`
+- **Body:** `{ "app": "mi-app", "backup_id": "bk-20261212-025213" }`
 - Se comprueba el `sha256` del archivo antes de extraer nada; si no coincide, 409 y no se toca el disco.
 - La app tiene que estar **detenida**: si el contenedor corre, 409.
 - El contenido anterior no se borra: queda al lado con el sufijo `.antes-de-<id>`.
-- **Respuesta (200 OK):** `{ "ok": true, "backup_id": "bk-20261212-0252", "restauradas": ["/srv/app"], "anteriores": ["/srv/app.antes-de-bk-20261212-0252"], "ficheros": 3, "ms": 19 }`
+- **Respuesta (200 OK):** `{ "ok": true, "backup_id": "bk-20261212-025213", "restauradas": ["/srv/app"], "anteriores": ["/srv/app.antes-de-bk-20261212-025213"], "ficheros": 3, "ms": 19 }`
 
 ### `deploy` — Desplegar versión o actualizar
 - **Método:** `POST /api/v1/deploy`

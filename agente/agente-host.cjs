@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -129,16 +129,123 @@ async function accion(app, verbo) {
 // ---------- Copias ----------
 // Solo se tocan rutas que vienen de la configuración del agente. La petición
 // aporta el id de la app y, al restaurar, el id de la copia con formato cerrado.
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
-const corre = promisify(execFile);
+const zlib = require('node:zlib');
+
+// ---------- tar mínimo (ustar) ----------
+// Se empaqueta en Node para no depender de binarios externos: el agente corre en
+// un sandbox de systemd donde herramientas como tar pueden fallar con ENOSYS.
+function cabeceraTar(nombre, tam, modo, mtimeMs, tipo) {
+  const h = Buffer.alloc(512);
+  let n = nombre;
+  let pre = '';
+  if (Buffer.byteLength(n) > 100) {
+    const corte = n.slice(0, 155).lastIndexOf('/');
+    if (corte > 0) {
+      pre = n.slice(0, corte);
+      n = n.slice(corte + 1);
+    }
+  }
+  const oct = (v, len) => v.toString(8).padStart(len - 1, '0') + '\0';
+  h.write(n, 0, 100, 'utf8');
+  h.write(oct(modo & 0o7777, 8), 100, 'utf8');
+  h.write(oct(0, 8), 108, 'utf8');
+  h.write(oct(0, 8), 116, 'utf8');
+  h.write(oct(tam, 12), 124, 'utf8');
+  h.write(oct(Math.floor(mtimeMs / 1000), 12), 136, 'utf8');
+  h.write('        ', 148, 8, 'utf8');
+  h.write(tipo, 156, 1, 'utf8');
+  h.write('ustar', 257, 6, 'utf8');
+  h.write('00', 263, 2, 'utf8');
+  h.write(pre, 345, 155, 'utf8');
+  let suma = 0;
+  for (let i = 0; i < 512; i += 1) suma += h[i];
+  h.write(suma.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'utf8');
+  return h;
+}
+
+async function empaquetar(rutas, archivo) {
+  const salida = fs.createWriteStream(archivo);
+  const gz = zlib.createGzip({ level: 6 });
+  const terminado = new Promise((ok, mal) => {
+    salida.on('finish', ok);
+    salida.on('error', mal);
+    gz.on('error', mal);
+  });
+  gz.pipe(salida);
+  const escribe = (b) => new Promise((ok) => { if (gz.write(b)) ok(); else gz.once('drain', ok); });
+
+  const añadir = async (abs, nombre) => {
+    const st = fs.lstatSync(abs);
+    if (st.isDirectory()) {
+      await escribe(cabeceraTar(nombre + '/', 0, st.mode, st.mtimeMs, '5'));
+      for (const e of fs.readdirSync(abs)) await añadir(path.join(abs, e), nombre + '/' + e);
+      return;
+    }
+    if (!st.isFile()) return; // enlaces y dispositivos quedan fuera a propósito
+    await escribe(cabeceraTar(nombre, st.size, st.mode, st.mtimeMs, '0'));
+    const fd = fs.openSync(abs, 'r');
+    const buf = Buffer.allocUnsafe(64 * 1024);
+    let resto = st.size;
+    while (resto > 0) {
+      const n = fs.readSync(fd, buf, 0, Math.min(buf.length, resto), null);
+      if (n <= 0) break;
+      await escribe(Buffer.from(buf.subarray(0, n)));
+      resto -= n;
+    }
+    fs.closeSync(fd);
+    const relleno = (512 - (st.size % 512)) % 512;
+    if (relleno) await escribe(Buffer.alloc(relleno));
+  };
+
+  for (const r of rutas) await añadir(r, miembro(r));
+  await escribe(Buffer.alloc(1024));
+  gz.end();
+  await terminado;
+}
+
+async function desempaquetar(archivo, destino) {
+  const raiz = path.resolve(destino);
+  const entrada = fs.createReadStream(archivo).pipe(zlib.createGunzip());
+  let resto = Buffer.alloc(0);
+  for await (const trozo of entrada) {
+    resto = resto.length ? Buffer.concat([resto, trozo]) : trozo;
+    for (;;) {
+      if (resto.length < 512) break;
+      const cab = resto.subarray(0, 512);
+      let vacia = true;
+      for (let i = 0; i < 512; i += 1) if (cab[i] !== 0) { vacia = false; break; }
+      if (vacia) { resto = resto.subarray(512); continue; }
+
+      const campo = (a, b) => cab.toString('utf8', a, b).replace(/\0[\s\S]*$/, '').trim();
+      const tam = parseInt(campo(124, 136) || '0', 8) || 0;
+      const modo = parseInt(campo(100, 108) || '644', 8) || 0o644;
+      const tipo = String.fromCharCode(cab[156]);
+      const pre = campo(345, 500);
+      const nombre = (pre ? pre + '/' : '') + campo(0, 100);
+      const total = 512 + Math.ceil(tam / 512) * 512;
+      if (resto.length < total) break;
+
+      const rutaDestino = path.resolve(destino, nombre.replace(/\/+$/, ''));
+      if (rutaDestino !== raiz && !rutaDestino.startsWith(raiz + path.sep)) {
+        throw new Error('la copia contiene una ruta fuera de lo permitido: ' + nombre);
+      }
+      if (tipo === '5') {
+        fs.mkdirSync(rutaDestino, { recursive: true, mode: modo & 0o777 });
+      } else if (tipo === '0') {
+        fs.mkdirSync(path.dirname(rutaDestino), { recursive: true });
+        fs.writeFileSync(rutaDestino, resto.subarray(512, 512 + tam), { mode: modo & 0o777 });
+      }
+      resto = resto.subarray(total);
+    }
+  }
+}
 
 const COPIAS_DIR = cfg.copiasDir || '/var/tkpanel/copias';
 const RETENCION = Number.isInteger(cfg.retencion) && cfg.retencion > 0 ? cfg.retencion : 5;
 
 function sello(fecha = new Date()) {
   const p = (n) => String(n).padStart(2, '0');
-  return `${fecha.getUTCFullYear()}${p(fecha.getUTCMonth() + 1)}${p(fecha.getUTCDate())}-${p(fecha.getUTCHours())}${p(fecha.getUTCMinutes())}`;
+  return `${fecha.getUTCFullYear()}${p(fecha.getUTCMonth() + 1)}${p(fecha.getUTCDate())}-${p(fecha.getUTCHours())}${p(fecha.getUTCMinutes())}${p(fecha.getUTCSeconds())}`;
 }
 
 function sha256De(archivo) {
@@ -185,9 +292,7 @@ async function copiar(app) {
   fs.mkdirSync(destino, { recursive: true });
   const archivo = path.join(destino, 'datos.tar.gz');
   const temporal = archivo + '.parcial';
-  const args = ['-czf', temporal, '--one-file-system'];
-  for (const r of rutas) args.push('-C', '/', miembro(r));
-  await corre('tar', args, { timeout: 10 * 60 * 1000 });
+  await empaquetar(rutas, temporal);
   fs.renameSync(temporal, archivo);
 
   let bytesOrigen = 0;
@@ -204,7 +309,7 @@ async function copiar(app) {
   };
   fs.writeFileSync(path.join(destino, 'copia.json'), JSON.stringify(manifiesto, null, 2) + '\n');
 
-  const todas = fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{4}$/.test(n)).sort().reverse();
+  const todas = fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{6}$/.test(n)).sort().reverse();
   const borradas = todas.slice(RETENCION);
   for (const n of borradas) fs.rmSync(path.join(base, n), { recursive: true, force: true });
 
@@ -214,7 +319,7 @@ async function copiar(app) {
 function listar(app) {
   const base = path.join(COPIAS_DIR, app.id);
   if (!fs.existsSync(base)) return [];
-  return fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{4}$/.test(n)).sort().reverse().map((n) => {
+  return fs.readdirSync(base).filter((n) => /^bk-\d{8}-\d{6}$/.test(n)).sort().reverse().map((n) => {
     try {
       const m = JSON.parse(fs.readFileSync(path.join(base, n, 'copia.json'), 'utf8'));
       return { id: m.id, creada: m.creada, bytes: m.bytesCopia, ficheros: m.ficheros, rutas: m.rutas.length };
@@ -250,7 +355,7 @@ async function restaurar(app, backupId) {
   const montaje = path.join(path.dirname(rutas[0]), '.tkpanel-restaurar-' + backupId);
   fs.rmSync(montaje, { recursive: true, force: true });
   fs.mkdirSync(montaje, { recursive: true });
-  await corre('tar', ['-xzf', archivo, '-C', montaje], { timeout: 10 * 60 * 1000 });
+  await desempaquetar(archivo, montaje);
 
   for (const r of rutas) {
     if (!fs.existsSync(path.join(montaje, miembro(r)))) {
@@ -377,7 +482,7 @@ function validar(verbo, datos) {
     if (!Number.isInteger(n) || n < 1 || n > 500) return 'lines fuera de rango (1–500)';
   }
   if (verbo === 'deploy' && (typeof datos.version !== 'string' || !/^[0-9][0-9a-zA-Z.\-]{0,19}$/.test(datos.version))) return 'versión inválida';
-  if (verbo === 'restore' && (typeof datos.backup_id !== 'string' || !/^bk-[0-9]{8}-[0-9]{4}$/.test(datos.backup_id))) return 'backup_id inválido';
+  if (verbo === 'restore' && (typeof datos.backup_id !== 'string' || !/^bk-[0-9]{8}-[0-9]{6}$/.test(datos.backup_id))) return 'backup_id inválido';
   return null;
 }
 
