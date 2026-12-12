@@ -230,3 +230,12 @@ h1{font-size:19px;font-weight:620;letter-spacing:-.3px;margin:18px 0 3px}
 .curso-aqui .moduloEstado.bloqueado{background:rgba(240,120,120,.16);color:#f0a3a3}
 .curso-aqui .leccionPunto:not([data-estado="hecho"]):not([data-estado="en-curso"]):not([data-estado="bloqueado"]){background:#5a6478}
 .curso-aqui .cursoChip{background:rgba(160,130,240,.18);color:#c9b6f2}
+
+/* Directorio: alta de apps */
+.alta{display:grid;gap:10px;margin-top:4px}
+.alta label{display:grid;gap:5px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim2);font-weight:650}
+.alta input,.alta select{padding:10px 12px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.03);color:var(--txt);font:13.5px/1.3 inherit;text-transform:none;letter-spacing:0}
+.alta input:focus,.alta select:focus{outline:none;border-color:var(--ok);background:rgba(61,220,151,.06)}
+.alta button{justify-self:start;margin-top:4px;padding:10px 16px;border-radius:10px;border:1px solid rgba(61,220,151,.4);background:rgba(61,220,151,.12);color:var(--ok);font-weight:600}
+pre.cmd{white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.4);border:1px solid var(--line);border-radius:10px;padding:12px;font:11px/1.55 var(--mono);color:var(--dim);margin:8px 0}
+#alta-copiar{padding:9px 14px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-weight:600}

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TKPanel · Mi VPS</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%233ddc97%22%2F%3E%3Ctext%20x%3D%2232%22%20y%3D%2241%22%20font-family%3D%22-apple-system%2CSegoe%20UI%2CRoboto%2CHelvetica%2CArial%2Csans-serif%22%20font-size%3D%2226%22%20font-weight%3D%22700%22%20fill%3D%22%23111111%22%20text-anchor%3D%22middle%22%20letter-spacing%3D%22-1%22%3ETK%3C%2Ftext%3E%3C%2Fsvg%3E">
-<link rel="stylesheet" href="/trail/curso.css?v=20261211c">
-<link rel="stylesheet" href="app.css?v=20261211c">
+<link rel="stylesheet" href="/shared/curso.css?v=20261212b">
+<link rel="stylesheet" href="app.css?v=20261212b">
 </head>
 <body>
 
@@ -16,6 +16,7 @@
     <button data-vista="panel" class="on">Panel</button>
     <button data-vista="registro">Registro</button>
     <button data-vista="enlaces">Enlaces</button>
+    <button data-vista="directorio">Directorio</button>
     <button data-vista="acerca">Acerca</button>
   </nav>
   <div class="spacer"></div>
@@ -108,6 +109,58 @@
   </div>
 </main>
 
+<main id="directorio" hidden>
+  <h1>Directorio</h1>
+  <div class="sub">Dar de alta una app sin editar JSON a mano.</div>
+
+  <div class="box mt">
+    <h3>Cómo va</h3>
+    <div class="pend">
+      Rellenas los datos, el panel comprueba lo que puede comprobar aquí (identificador libre,
+      puerto no repetido) y te da <b>un comando</b> para pegar en el servidor. Ese comando
+      respalda la configuración, añade la app al catálogo y al agente, y reinicia el agente.
+      <b>Nada se aplica solo</b>: la decisión de tocar el servidor sigue siendo tuya.
+    </div>
+  </div>
+
+  <div class="box mt">
+    <h3>Nueva app</h3>
+    <form id="f-alta" class="alta" autocomplete="off">
+      <label>Identificador <input name="id" placeholder="mi-app" required></label>
+      <label>Nombre <input name="nombre" placeholder="Mi app" required></label>
+      <label>Negocio <input name="negocio" placeholder="producto" required></label>
+      <label>Tipo
+        <select name="tipo">
+          <option value="estatico">estático</option>
+          <option value="servicio">servicio</option>
+          <option value="contenedor">contenedor</option>
+        </select>
+      </label>
+      <label>Puerto <input name="puerto" type="number" min="1" max="65535" placeholder="8081" required></label>
+      <label>Acceso
+        <select name="acceso">
+          <option value="publica">pública</option>
+          <option value="privada">privada</option>
+        </select>
+      </label>
+      <label>Ruta de datos <input name="ruta" placeholder="/root/.hermes/mi-app"></label>
+      <label>Contenedor <input name="contenedor" placeholder="mi-app"></label>
+      <button type="button" data-alta="1">Generar comando</button>
+    </form>
+    <div id="alta-salida" hidden>
+      <div class="sub2">Pégalo tal cual en el servidor, como root:</div>
+      <pre id="alta-comando" class="cmd"></pre>
+      <div class="fila"><button id="alta-copiar" type="button">Copiar comando</button></div>
+      <div class="pend" id="alta-nota"></div>
+    </div>
+  </div>
+
+  <div class="box mt">
+    <h3>Declaradas</h3>
+    <div class="enlaces" id="lista-declaradas"></div>
+  </div>
+</main>
+
 <main id="acerca" hidden>
   <h1>Acerca de TKPanel</h1>
   <div class="sub">v0.4 «Operador» · lee y administra</div>
@@ -156,7 +209,7 @@
   <span>AGPL-3.0</span>
 </footer>
 
-<script src="/trail/curso.js?v=20261211c"></script>
-<script src="app.js?v=20261211c"></script>
+<script src="/shared/curso.js?v=20261212b"></script>
+<script src="app.js?v=20261212b"></script>
 </body>
 </html>

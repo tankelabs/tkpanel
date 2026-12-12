@@ -205,6 +205,7 @@ async function cargar() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     estado.datos = await r.json();
     pintarTodo();
+    pintarDeclaradas();
   } catch (e) {
     $('#pill').className = 'pill w';
     $('#pill-txt').textContent = 'sin estado.json';
@@ -224,7 +225,9 @@ async function cargarCursos() {
     // Algunos orígenes no exponen /trail/, así que la copia es el respaldo.
     let r = null;
     let fallo = '';
-    for (const ruta of ['/trail/cursos.json', './cursos.json']) {
+    // Orden: manifiesto al lado de Trail, copia junto a esta página, y la API
+    // (que sirve el mismo manifiesto aunque /trail sea una copia sin él).
+    for (const ruta of ['/trail/cursos.json', './cursos.json', '../cursos.json', '/cursos.json', '/trail/api/cursos', '/trail/api/boards']) {
       try {
         const x = await fetch(ruta + '?t=' + Date.now(), { cache: 'no-store' });
         if (x.ok) { r = x; break; }
@@ -234,7 +237,9 @@ async function cargarCursos() {
       }
     }
     if (!r) throw new Error('sin manifiesto de cursos (' + fallo + ')');
-    const { cursos = [] } = await r.json();
+    const datos = await r.json();
+    const cursos = datos.cursos || (datos.boards || []).filter((b) => b.mode === 'course')
+      .map((b) => ({ key: b.key, title: b.title, modulos: 0, practicas: b.nodes, hechas: 0, pct: 0 }));
     n.textContent = cursos.length;
     if (!cursos.length) {
       nota.textContent = 'Todavía no hay ningún tablero en modo curso.';
@@ -291,7 +296,7 @@ document.addEventListener('click', (ev) => {
   if (nav) {
     estado.vista = nav.dataset.vista;
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b === nav));
-    for (const v of ['panel', 'registro', 'enlaces', 'acerca']) $('#' + v).hidden = v !== estado.vista;
+    for (const v of ['panel', 'registro', 'enlaces', 'directorio', 'acerca']) $('#' + v).hidden = v !== estado.vista;
     if (estado.vista === 'enlaces') cargarCursos();
     return;
   }
@@ -513,6 +518,89 @@ document.addEventListener('click', (ev) => {
 });
 
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarHoja(); });
+
+
+// ---------- Directorio: alta de apps ----------
+const SLUG = /^[a-z0-9][a-z0-9-]{0,19}$/;
+const sinComillas = (s) => String(s).replace(/'/g, '').trim();
+
+function comandoAlta(d) {
+  const probe = `http://127.0.0.1:${d.puerto}/`;
+  const py = [
+    'import json,shutil',
+    "A='/etc/tkpanel/agent.json';C='/root/.hermes/tkpanel/app/catalogo.json'",
+    "shutil.copy(A,A+'.bak');shutil.copy(C,C+'.bak')",
+    `n={'id':'${d.id}','contenedor':'${d.contenedor}','probe':'${probe}'${d.ruta ? `,'rutas':['${d.ruta}']` : ''}}`,
+    `e={'id':'${d.id}','nombre':'${d.nombre}','desc':'','negocio':'${d.negocio}','tipo':'${d.tipo}','origen':'${d.contenedor ? 'docker' : 'archivo'}','probe':'${probe}','abrir':'/','puerto':${d.puerto},'acceso':'${d.acceso}','gestion':'${d.contenedor ? 'host' : 'contenedor'}'}`,
+    'a=json.load(open(A));c=json.load(open(C))',
+    "a['apps']=[x for x in a['apps'] if x['id']!=n['id']]+[n]",
+    "c['apps']=[x for x in c['apps'] if x['id']!=e['id']]+[e]",
+    "json.dump(a,open(A,'w'),indent=2);json.dump(c,open(C,'w'),indent=2,ensure_ascii=False)",
+    "print('alta:',n['id'],'· agente',len(a['apps']),'apps · catalogo',len(c['apps']),'apps')"
+  ].join(';');
+  return `sudo python3 -c "${py}" && sudo systemctl restart tkpanel-agent && sudo systemctl is-active tkpanel-agent`;
+}
+
+function pintarDeclaradas() {
+  const lista = estado.datos?.apps || [];
+  $('#lista-declaradas').innerHTML = lista.length
+    ? lista.map((a) => `<div class="enlace"><b>${esc(a.nombre)}</b><span>${esc(a.id)} · ${esc(a.negocio)} · ${esc(a.puerto || '—')}${a.gestion === 'host' ? ' · agente' : ''}</span></div>`).join('')
+    : '<div class="pend">Todavía no hay apps en el catálogo.</div>';
+}
+
+function altaErrores(d) {
+  const errores = [];
+  if (!SLUG.test(d.id)) errores.push('el identificador debe ser minúsculas, números o guiones (máx. 20)');
+  if (!d.nombre) errores.push('falta el nombre');
+  if (!d.negocio) errores.push('falta el negocio');
+  if (!Number.isInteger(d.puerto) || d.puerto < 1 || d.puerto > 65535) errores.push('el puerto debe estar entre 1 y 65535');
+  const repetido = (estado.datos?.apps || []).find((a) => a.puerto === d.puerto);
+  if (repetido) errores.push(`el puerto ${d.puerto} ya lo usa «${repetido.nombre}»`);
+  if ((estado.datos?.apps || []).some((a) => a.id === d.id)) errores.push(`ya existe una app con el identificador «${d.id}»`);
+  if (d.ruta && !d.ruta.startsWith('/')) errores.push('la ruta debe empezar por /');
+  if (d.contenedor && !SLUG.test(d.contenedor)) errores.push('el contenedor debe ser un nombre válido (minúsculas, números, guiones)');
+  return errores;
+}
+
+function generarAlta() {
+  const f = new FormData($('#f-alta'));
+  const d = {
+    id: sinComillas(f.get('id') || '').toLowerCase(),
+    nombre: sinComillas(f.get('nombre')),
+    negocio: sinComillas(f.get('negocio')),
+    tipo: String(f.get('tipo')),
+    puerto: Number(f.get('puerto')),
+    acceso: String(f.get('acceso')),
+    ruta: sinComillas(f.get('ruta')),
+    contenedor: sinComillas(f.get('contenedor'))
+  };
+  const salida = $('#alta-salida');
+  const errores = altaErrores(d);
+  if (errores.length) {
+    salida.hidden = false;
+    $('#alta-comando').textContent = '—';
+    $('#alta-nota').innerHTML = '<b>No se puede generar:</b><br>' + errores.map((e) => '· ' + esc(e)).join('<br>');
+    return;
+  }
+  salida.hidden = false;
+  $('#alta-comando').textContent = comandoAlta(d);
+  const notas = [`identificador «${d.id}» libre`, `puerto ${d.puerto} libre`];
+  if (d.ruta) notas.push(`copia de datos en ${d.ruta}`);
+  else notas.push('sin ruta: la app no tendrá copias');
+  if (!d.contenedor) notas.push('sin contenedor: se verá, pero no tendrá acciones de servicio');
+  $('#alta-nota').innerHTML = 'Comprobado aquí: ' + esc(notas.join(' · ')) + '. Respaldos: los dos ficheros se guardan con sufijo <code>.bak</code> antes de escribir.';
+}
+
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-alta]')) { generarAlta(); return; }
+  if (ev.target.id !== 'alta-copiar') return;
+  const texto = $('#alta-comando').textContent || '';
+  if (!texto || texto === '—') return;
+  navigator.clipboard?.writeText(texto).then(
+    () => { ev.target.textContent = 'Copiado'; setTimeout(() => { ev.target.textContent = 'Copiar comando'; }, 1500); },
+    () => { window.prompt('Copia el comando:', texto); }
+  );
+});
 
 cargar();
 refrescarAcciones();

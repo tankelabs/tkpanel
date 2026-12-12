@@ -3,6 +3,18 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.6.0] — 2026-12-12
+
+### Añadido
+
+- Vista **Directorio**: alta guiada de una app desde el panel (identificador, nombre, negocio,
+  tipo, puerto, acceso, ruta de datos y contenedor).
+- Validación en el navegador: identificador libre y con formato, puerto libre y en rango, ruta
+  absoluta, contenedor válido.
+- El panel genera **un comando** que respalda `agent.json` y `catalogo.json`, añade la app a
+  los dos y reinicia el agente. Nada se aplica solo: el operador lo pega en el servidor.
+- Lista de apps ya declaradas, con marca de cuáles gestiona el agente.
+
 ## [0.5.8] — 2026-12-12
 
 ### Añadido
