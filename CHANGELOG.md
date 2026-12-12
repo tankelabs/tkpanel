@@ -3,6 +3,15 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.7.1] — 2026-12-12
+
+### Cambiado
+
+- La foto **ya no se toma sola** al detener: ocupa el sistema de ficheros completo del contenedor y
+  en un VPS pequeño eso se nota. Detener tiene dos botones, «Sí, detener» y «Con foto antes», y la
+  foto también se puede pedir a mano con el botón Foto.
+- Si se elige «Con foto antes» y la foto falla, no se detiene.
+
 ## [0.7.0] — 2026-12-12
 
 ### Añadido

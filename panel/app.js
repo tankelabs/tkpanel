@@ -540,11 +540,13 @@ function pedirConfirmacion(verbo) {
   const nombre = ACCIONES.find((x) => x.v === verbo)?.t || verbo;
   $('#hoja-estado').innerHTML = `<div class="confirma">
       <b>¿${esc(nombre)} «${esc(a.nombre)}»?</b><br>
-      ${verbo === 'down' ? 'Se tomará una foto completa antes de detenerlo. Dejará de responder hasta que lo inicies.' : ''}
+      ${verbo === 'down' ? 'Dejará de responder hasta que lo inicies. No se guarda copia salvo que la pidas.' : ''}
       ${verbo === 'restart' ? 'Habrá unos segundos sin servicio.' : ''}
       ${verbo === 'backup' ? 'Se escribirá una copia nueva en el destino de la app.' : ''}
       <div class="fila"><button class="si" data-confirmar="${verbo}">Sí, ${esc(nombre.toLowerCase())}</button>
+      ${verbo === 'down' ? `<button data-confirmar-foto="${verbo}">Con foto antes</button>` : ''}
       <button data-cancelar="1">Cancelar</button></div>
+      ${verbo === 'down' ? '<small class="notaFoto">La foto guarda el contenedor entero y puede ocupar cientos de MB. Solo si piensas volver a él.</small>' : ''}
     </div>`;
 }
 
@@ -558,21 +560,23 @@ async function fotoPrevia(id) {
   return { ok: true, id: f.json.id, bytes: f.json.bytes || 0, piezas: (f.json.piezas || []).length };
 }
 
-async function ejecutar(verbo) {
+async function ejecutar(verbo, conFoto = false) {
   const id = estado.hoja;
   const nombre = ACCIONES.find((x) => x.v === verbo)?.t || verbo;
   $('#hoja-estado').innerHTML = `<div class="res">Ejecutando ${esc(nombre.toLowerCase())}…</div>`;
   try {
     let nota = '';
-    if (verbo === 'down') {
-      $('#hoja-estado').innerHTML = '<div class="res">Tomando foto antes de detener…</div>';
+    // La foto NO se toma sola: solo cuando se pide expresamente, porque ocupa
+    // el sistema de ficheros completo del contenedor.
+    if (conFoto) {
+      $('#hoja-estado').innerHTML = '<div class="res">Tomando foto…</div>';
       const f = await fotoPrevia(id);
       if (!f.ok) {
-        $('#hoja-estado').innerHTML = `<div class="res err">No se ha detenido: la foto previa falló (${esc(f.motivo)}).</div>`;
+        $('#hoja-estado').innerHTML = `<div class="res err">No se ha hecho nada: la foto falló (${esc(f.motivo)}).</div>`;
         return;
       }
       nota = `foto ${f.id} · ${pesa(f.bytes)} · ${f.piezas} piezas\n`;
-      $('#hoja-estado').innerHTML = '<div class="res">Foto guardada. Deteniendo…</div>';
+      $('#hoja-estado').innerHTML = '<div class="res">Foto guardada. Ejecutando…</div>';
     }
     const { codigo, json } = await post(verbo, { app: id, lines: verbo === 'logs' ? 50 : undefined });
     if (verbo === 'copias' && codigo < 400) {
@@ -784,7 +788,9 @@ document.addEventListener('click', (ev) => {
     return;
   }
   const conf = ev.target.closest('[data-confirmar]');
-  if (conf) { ejecutar(conf.dataset.confirmar); return; }
+  if (conf) { ejecutar(conf.dataset.confirmar, false); return; }
+  const confFoto = ev.target.closest('[data-confirmar-foto]');
+  if (confFoto) { ejecutar(confFoto.dataset.confirmarFoto, true); return; }
   const rest = ev.target.closest('[data-restaurar]');
   if (rest) { confirmarRestaurar(rest.dataset.app, rest.dataset.restaurar); return; }
   const restC = ev.target.closest('[data-confirmar-restaurar]');

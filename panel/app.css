@@ -285,3 +285,5 @@ border-radius:10px;display:flex;flex-direction:column;gap:3px;font-size:12px;col
 .aviso-falta[hidden]{display:none}
 .aviso-falta strong{font-size:11px;letter-spacing:.06em;color:var(--bad)}
 .aviso-falta small{font-size:10.5px;color:var(--dim2)}
+
+.notaFoto{display:block;margin-top:8px;font-size:10.5px;line-height:1.5;color:var(--dim2)}
