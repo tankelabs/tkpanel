@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '0.7.0';
+const VERSION = '0.8.0';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
 const VERBOS = new Set(['contenedores', 'foto', 'fotos', 'recrear', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
@@ -625,6 +625,89 @@ async function restaurar(app, backupId) {
 }
 
 // ---------- Verbos ----------
+// ---------- Clasificación de contenedores ----------
+// Responde a dos preguntas que el panel necesita antes de tocar nada:
+//  1. ¿Dónde viven los datos? (si viven dentro, una ficha no los recupera)
+//  2. ¿Se comporta como un contenedor de laboratorio o se sale del carril?
+const RUTAS_SOCKET = /\/docker\.sock$/;
+
+function clasificar(c) {
+  const h = c.HostConfig || {};
+  const montajes = c.Mounts || [];
+  const volumenes = montajes.filter((m) => m.Type === 'volume').map((m) => m.Name || m.Source);
+  const enlaces = montajes.filter((m) => m.Type === 'bind');
+  const socket = enlaces.some((m) => RUTAS_SOCKET.test(m.Source || ''));
+  const tmpfs = Object.keys(h.Tmpfs || {});
+  const readOnly = !!h.ReadonlyRootfs;
+
+  // Dónde vive el estado: fuera (sobrevive al borrado), memoria o dentro.
+  let datos = 'dentro';
+  let motivoDatos = 'el estado vive en la capa de escritura: se va con el contenedor';
+  if (volumenes.length || enlaces.length) {
+    datos = 'fuera';
+    motivoDatos = 'el estado está en volumen o carpeta montada: sobrevive al borrado';
+  } else if (tmpfs.length) {
+    datos = 'memoria';
+    motivoDatos = 'el estado está en memoria (tmpfs): no sobrevive ni a un reinicio';
+  } else if (readOnly) {
+    datos = 'memoria';
+    motivoDatos = 'raíz de solo lectura: no guarda estado propio';
+  }
+
+  const puertos = Object.entries((c.NetworkSettings && c.NetworkSettings.Ports) || {})
+    .flatMap(([privado, destinos]) => (destinos || []).map((d) => ({
+      privado, ip: d.HostIp || '0.0.0.0', publicado: d.HostPort
+    })));
+  const expuestos = puertos.filter((x) => x.ip === '' || x.ip === '0.0.0.0' || x.ip === '::');
+  const publicados = puertos.filter((x) => x.ip !== '' && x.ip !== '0.0.0.0' && x.ip !== '::');
+
+  const memLimit = Number(h.Memory || 0) > 0;
+  const pidsLimit = Number(h.PidsLimit || 0) > 0;
+  const capDropAll = (h.CapDrop || []).includes('ALL');
+  const capAdd = (h.CapAdd || []).filter(Boolean);
+  const privilegiado = !!h.Privileged;
+  const redes = Object.keys((c.NetworkSettings && c.NetworkSettings.Networks) || {});
+
+  const avisos = [];
+  if (expuestos.length) avisos.push(`publica en 0.0.0.0:${expuestos.map((x) => x.publicado).join(',')} — visible desde fuera`);
+  if (socket) avisos.push('monta el socket de Docker: desde dentro se controla el host entero');
+  if (privilegiado) avisos.push('privilegiado: sin aislamiento real');
+  if (capAdd.length) avisos.push('capacidades añadidas: ' + capAdd.join(', '));
+  if (!memLimit) avisos.push('sin límite de memoria');
+  if (!pidsLimit) avisos.push('sin límite de procesos');
+  if (datos === 'dentro') avisos.push('los datos viven dentro: una ficha no los recupera');
+
+  // Un contenedor de laboratorio se reconoce por lo que NO tiene: ni salida
+  // a internet en las víctimas, ni exposición pública, ni poderes sobre el host.
+  const seguro = !socket && !privilegiado && !expuestos.length && capAdd.length === 0 && memLimit && pidsLimit;
+  const enRedLab = redes.some((r) => /(^|_)lab|ciber|hack/i.test(r));
+
+  // Política de laboratorio: lo que se le exige a un contenedor que convive con
+  // herramientas de ataque. Un Kali con privilegios o con el socket montado
+  // deja de ser un laboratorio y pasa a ser un riesgo para el VPS.
+  const faltan = [];
+  if (expuestos.length) faltan.push('no puede publicar en 0.0.0.0');
+  if (socket) faltan.push('no puede montar el socket de Docker');
+  if (privilegiado) faltan.push('no puede ir privilegiado');
+  if (capAdd.length) faltan.push('no puede añadir capacidades');
+  if (!memLimit) faltan.push('le falta límite de memoria');
+  if (!pidsLimit) faltan.push('le falta límite de procesos');
+
+  const laboratorio = seguro && enRedLab;
+
+  return {
+    datos, motivoDatos,
+    volumenes, montajes: enlaces.map((m) => m.Source + ' → ' + m.Destination),
+    red: { redes, publicados, expuestos },
+    readOnly, privilegiado, socket, capAdd, capDropAll,
+    limites: { memoria: memLimit, procesos: pidsLimit, memoriaBytes: Number(h.Memory || 0) },
+    reinicio: (h.RestartPolicy || {}).Name || '',
+    seguro, laboratorio,
+    politica: { enRedLab, cumple: faltan.length === 0, faltan },
+    avisos
+  };
+}
+
 // ---------- Fotos completas de contenedor ----------
 // Una foto guarda las tres cosas necesarias para devolver un contenedor que se
 // va a borrar: su definición (inspect), su sistema de ficheros (export) y los
@@ -795,9 +878,15 @@ async function ejecutar(verbo, datos) {
 
   if (verbo === 'contenedores') {
     const r = await docker('/containers/json?all=1');
-    const lista = (Array.isArray(r) ? r : []).map((c) => {
+    const lista = await Promise.all((Array.isArray(r) ? r : []).map(async (c) => {
       const nombre = String((c.Names && c.Names[0]) || '').replace(/^\//, '');
       const declarada = [...APPS.values()].some((a) => a.contenedor === nombre);
+      // La clasificación necesita el inspect: la lista de Docker no trae
+      // capacidades, límites ni el detalle de los puertos.
+      let clasificacion = null;
+      try {
+        clasificacion = clasificar(await docker('/containers/' + encodeURIComponent(c.Id || nombre) + '/json'));
+      } catch {}
       return {
         nombre,
         imagen: c.Image,
@@ -805,9 +894,11 @@ async function ejecutar(verbo, datos) {
         detalle: c.Status || '',
         protegido: PROTEGIDAS.has(nombre),
         declarada,
-        puertos: (c.Ports || []).filter((x) => x.PublicPort).map((x) => x.PublicPort)
+        puertos: (c.Ports || []).filter((x) => x.PublicPort).map((x) => x.PublicPort),
+        clasificacion
       };
-    }).sort((a, b) => a.nombre.localeCompare(b.nombre));
+    }));
+    lista.sort((a, b) => a.nombre.localeCompare(b.nombre));
     return { ok: true, contenedores: lista };
   }
 

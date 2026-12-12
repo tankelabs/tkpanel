@@ -8,6 +8,8 @@ const estado = {
     mount: { Type: 'bind', Source: '/etc', Destination: '/etc/nginx/conf.d' } },
   'demo-otra': { Running: true, Status: 'running', StartedAt: '2026-12-11T08:00:00Z', RestartCount: 2, imagen: 'demo:1.0',
     montajes: [{ Type: 'volume', Name: 'vol-demo', Destination: '/data' }] },
+  'demo-publico': { Running: true, Status: 'running', StartedAt: '2026-12-11T09:00:00Z', RestartCount: 0, imagen: 'demo:3.0',
+    privilegiado: true, puertos: { '9000/tcp': [{ HostIp: '0.0.0.0', HostPort: '9000' }] } },
   'demo-parada': { Running: false, Status: 'exited', StartedAt: '2026-12-09T10:00:00Z', RestartCount: 5, imagen: 'demo:2.1' },
   'demo-rota': { Running: true, Status: 'running', StartedAt: '2026-12-10T18:00:00Z', RestartCount: 0, imagen: 'nginx:alpine',
     mount: { Type: 'bind', Source: '/srv/no-existe/default.conf', Destination: '/etc/nginx/conf.d/default.conf' } }
@@ -40,6 +42,7 @@ http.createServer((req, res) => {
       Image: c.imagen,
       State: c.Running ? 'running' : 'exited',
       Status: (c.Running ? 'Up 2 hours' : 'Exited (0) 3 hours ago') + (nombre === 'demo-app' ? ' (healthy)' : ''),
+      Id: 'id-' + nombre + '-1234567890',
       Ports: [{ PublicPort: 8081, PrivatePort: 80, Type: 'tcp' }]
     }));
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -90,7 +93,21 @@ http.createServer((req, res) => {
       Id: 'id-' + nombre + '-1234567890', Name: '/' + nombre, RestartCount: c.RestartCount, Created: '2026-12-01T00:00:00Z',
       State: { Running: c.Running, Status: c.Status, StartedAt: c.StartedAt },
       Config: { Image: c.imagen, Env: ['A=1'], Cmd: ['nginx'], Labels: {} },
-      HostConfig: { RestartPolicy: { Name: 'unless-stopped' }, PortBindings: { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '8081' }] } },
+      HostConfig: {
+        RestartPolicy: { Name: 'unless-stopped' },
+        PortBindings: c.puertos || { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '8081' }] },
+        Memory: c.privilegiado ? 0 : 67108864,
+        PidsLimit: c.privilegiado ? 0 : 100,
+        CapDrop: c.privilegiado ? [] : ['ALL'],
+        CapAdd: c.privilegiado ? ['SYS_ADMIN'] : [],
+        Privileged: !!c.privilegiado,
+        ReadonlyRootfs: false,
+        Tmpfs: {}
+      },
+      NetworkSettings: {
+        Ports: c.puertos || { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: '8081' }] },
+        Networks: { lab_internal: {} }
+      },
       Mounts: c.montajes || (c.mount ? [c.mount] : [])
     }));
   }

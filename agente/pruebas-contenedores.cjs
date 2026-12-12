@@ -1,7 +1,7 @@
 // Prueba del listado de contenedores y de acciones sobre contenedores sueltos.
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const BASE = 'http://127.0.0.1:8888/api/v1/';
+const BASE = (process.argv[3] || 'http://127.0.0.1:8795').replace(/\/+$/, '') + '/api/v1/';
 const SECRETO = fs.readFileSync(process.argv[2] || './secret', 'utf8').trim();
 
 async function verbo(v, cuerpo = {}) {
@@ -39,6 +39,18 @@ const comprobar = (n, ok, d = '') => { if (ok) { pasan += 1; console.log('PASA  
 
   const re = await verbo('restart', { app: 'demo-otra' });
   comprobar('reiniciar suelto', re.codigo === 200, re.codigo + ' ' + (re.json.error || ''));
+
+  // --- clasificación ---
+  const cl = (n) => (lista.find((x) => x.nombre === n) || {}).clasificacion || {};
+  const otra2 = cl('demo-otra');
+  comprobar('datos fuera con volumen', otra2.datos === 'fuera', otra2.datos + ' · ' + otra2.motivoDatos);
+  comprobar('laboratorio reconocido', cl('demo-app').laboratorio === true, JSON.stringify({ seg: cl('demo-app').seguro, lab: cl('demo-app').laboratorio }));
+  const pub = cl('demo-publico');
+  comprobar('detecta 0.0.0.0', pub.avisos.some((a) => a.includes('0.0.0.0')), pub.avisos.join(' | ').slice(0, 70));
+  comprobar('detecta privilegiado', pub.privilegiado === true && pub.seguro === false, 'privilegiado=' + pub.privilegiado);
+  comprobar('avisa sin límites', pub.avisos.some((a) => a.includes('memoria')), pub.avisos.length + ' avisos');
+  comprobar('política cumplida en lab', cl('demo-app').politica.cumple === true, JSON.stringify(cl('demo-app').politica.faltan));
+  comprobar('política incumplida', pub.politica.cumple === false, pub.politica.faltan.join(' | ').slice(0, 60));
 
   console.log(`\n${pasan}/${pasan + fallan} pasan`);
   process.exit(fallan ? 1 : 0);
