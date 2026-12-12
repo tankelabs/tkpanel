@@ -12,6 +12,7 @@ secret
 .secreto
 agent.json
 catalogo.json
+rutas.json
 
 # Varios
 node_modules/

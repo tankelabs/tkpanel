@@ -61,6 +61,22 @@ Debe estar `active (running)`, escuchar **solo** en la IP interna de Docker, y r
 - Los contenedores de la lista `protegidas` no se tocan nunca.
 - `deploy`, `backup` y `restore` responden 501: llegan en la v1.0.
 
+## Directorio: dar de alta apps desde el panel
+
+La pestaña **Directorio** no escribe nada: valida los datos y genera un comando que se pega en
+el servidor. Ese comando respalda `agent.json` y el catálogo, añade la app a los dos y
+reinicia el agente.
+
+Las dos rutas que usa van en `panel/rutas.json`, junto a la página (no se versiona; hay una
+plantilla en `panel/rutas.ejemplo.json`):
+
+```json
+{ "agente": "/etc/tkpanel/agent.json", "catalogo": "/srv/tkpanel/panel/catalogo.json" }
+```
+
+Si falta ese archivo, el panel usa los valores por defecto y el comando generado no apuntará a
+tu catálogo: revísalo antes de pegarlo.
+
 ## Comprobar antes de tocar
 
 El agente trae un modo de solo lectura que verifica, **dentro del mismo sandbox del servicio**,

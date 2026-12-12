@@ -524,11 +524,25 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarHo
 const SLUG = /^[a-z0-9][a-z0-9-]{0,19}$/;
 const sinComillas = (s) => String(s).replace(/'/g, '').trim();
 
+// Rutas del despliegue: se leen de rutas.json (junto a la página) para que el
+// repositorio no lleve rutas de ningún servidor concreto.
+const RUTAS = { agente: '/etc/tkpanel/agent.json', catalogo: 'catalogo.json' };
+
+async function cargarRutas() {
+  try {
+    const r = await fetch('rutas.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j.agente) RUTAS.agente = j.agente;
+    if (j.catalogo) RUTAS.catalogo = j.catalogo;
+  } catch {}
+}
+
 function comandoAlta(d) {
   const probe = `http://127.0.0.1:${d.puerto}/`;
   const py = [
     'import json,shutil',
-    "A='/etc/tkpanel/agent.json';C='/root/.hermes/tkpanel/app/catalogo.json'",
+    `A='${RUTAS.agente}';C='${RUTAS.catalogo}'`,
     "shutil.copy(A,A+'.bak');shutil.copy(C,C+'.bak')",
     `n={'id':'${d.id}','contenedor':'${d.contenedor}','probe':'${probe}'${d.ruta ? `,'rutas':['${d.ruta}']` : ''}}`,
     `e={'id':'${d.id}','nombre':'${d.nombre}','desc':'','negocio':'${d.negocio}','tipo':'${d.tipo}','origen':'${d.contenedor ? 'docker' : 'archivo'}','probe':'${probe}','abrir':'/','puerto':${d.puerto},'acceso':'${d.acceso}','gestion':'${d.contenedor ? 'host' : 'contenedor'}'}`,
@@ -602,6 +616,7 @@ document.addEventListener('click', (ev) => {
   );
 });
 
+cargarRutas();
 cargar();
 refrescarAcciones();
 setInterval(cargar, 15000);

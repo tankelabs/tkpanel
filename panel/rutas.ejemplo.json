@@ -1,0 +1,4 @@
+{
+  "agente": "/etc/tkpanel/agent.json",
+  "catalogo": "/srv/tkpanel/panel/catalogo.json"
+}
