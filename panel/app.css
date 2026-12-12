@@ -277,3 +277,11 @@ pre.cmd{white-space:pre-wrap;word-break:break-all;background:rgba(0,0,0,.4);bord
 .app.protegida{opacity:.85}
 #contenedores .st{font-size:10px}
 #contenedores .meta{flex-wrap:wrap;row-gap:4px}
+.cursosFiltros button.tipo.on{background:rgba(160,130,240,.18);border-color:rgba(160,130,240,.5);color:#c9b6f2}
+.cursoTags .tipoTag{color:#c9b6f2;background:rgba(160,130,240,.14);border:1px solid rgba(160,130,240,.3)}
+
+.aviso-falta{margin:16px 0 0;padding:11px 13px;border:1px solid rgba(242,105,92,.45);background:rgba(242,105,92,.10);
+border-radius:10px;display:flex;flex-direction:column;gap:3px;font-size:12px;color:#f2a79e}
+.aviso-falta[hidden]{display:none}
+.aviso-falta strong{font-size:11px;letter-spacing:.06em;color:var(--bad)}
+.aviso-falta small{font-size:10.5px;color:var(--dim2)}

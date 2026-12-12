@@ -3,6 +3,14 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.6.3] — 2026-12-12
+
+### Añadido
+
+- Aviso de contenedores desaparecidos: el panel guarda la última lista vista y, si un contenedor
+  deja de existir, lo señala en rojo con la hora en que se vio por última vez. El agente no
+  tiene verbo de borrado, así que una desaparición solo puede venir de la consola.
+
 ## [0.6.2] — 2026-12-12
 
 ### Añadido

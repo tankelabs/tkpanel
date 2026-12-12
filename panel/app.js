@@ -304,14 +304,22 @@ async function cargarCursos() {
 function pintarTagsCursos() {
   const caja = $('#cursos-filtros');
   if (!caja) return;
-  const tags = [...new Set((estado.cursos || []).flatMap((c) => c.tags || []))].sort();
+  const TIPOS = [['ruta', 'Ruta completa'], ['destreza', 'Destreza'], ['desde-cero', 'Desde cero'], ['buenas-practicas', 'Buenas prácticas']];
+  const tipos = TIPOS.filter(([v]) => (estado.cursos || []).some((c) => c.tipo === v));
+  const materias = [...new Set((estado.cursos || []).flatMap((c) => c.materia || []))].sort();
   const estados = [['todos', 'Todos'], ['encurso', 'En curso'], ['sinempezar', 'Sin empezar'], ['hecho', 'Terminados']];
   const activo = estado.filtro || 'todos';
-  const marca = (v) => (activo === v ? ' class="on"' : '');
-  caja.innerHTML = estados.map(([v, t]) => '<button type="button" data-filtro="' + v + '"' + marca(v) + '>' + t + '</button>').join('') +
-    (tags.length ? '<i class="sep"></i>' + tags.map((t) =>
-      '<button type="button" class="tag' + (estado.tag === t ? ' on' : '') + '" data-tag="' + esc(t) + '">' + esc(t) + '</button>').join('') : '');
+  const b = (attrs, text, on, clase) =>
+    '<button type="button" class="' + (clase || '') + (on ? ' on' : '') + '"' + attrs + '>' + text + '</button>';
+  caja.innerHTML =
+    estados.map(([v, t]) => b(' data-filtro="' + v + '"', t, activo === v)).join('') +
+    (tipos.length ? '<i class="sep"></i>' + tipos.map(([v, t]) =>
+      b(' data-tipo="' + v + '"', t, estado.tipo === v, 'tipo')).join('') : '') +
+    (materias.length ? '<i class="sep"></i>' + materias.map((t) =>
+      b(' data-tag="' + esc(t) + '"', esc(t), estado.tag === t, 'tag')).join('') : '');
 }
+
+const NOMBRE_TIPO = { ruta: 'Ruta completa', destreza: 'Destreza', 'desde-cero': 'Desde cero', 'buenas-practicas': 'Buenas prácticas' };
 
 // La lista de cursos: filas compactas, con filtro y búsqueda cuando hay muchos.
 function pintarListaCursos() {
@@ -326,7 +334,8 @@ function pintarListaCursos() {
     if (f === 'hecho' && pct < 100) return false;
     if (f === 'sinempezar' && hechas > 0) return false;
     if (f === 'encurso' && !(hechas > 0 && pct < 100)) return false;
-    if (estado.tag && !(c.tags || []).includes(estado.tag)) return false;
+    if (estado.tipo && c.tipo !== estado.tipo) return false;
+    if (estado.tag && !(c.materia || []).includes(estado.tag)) return false;
     if (q && !(String(c.title || '') + ' ' + String(c.description || '')).toLowerCase().includes(q)) return false;
     return pract >= 0;
   };
@@ -350,7 +359,9 @@ function pintarListaCursos() {
       '<span>' + (c.modulos || 0) + ' módulos · ' + (c.practicas || 0) + ' prácticas · ' +
       (c.laboratorios || 0) + ' laboratorios</span>' +
       '<i class="barra"><u style="width:' + pct + '%"></u></i>' +
-      ((c.tags || []).length ? '<div class="cursoTags">' + c.tags.map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' : '') +
+      '<div class="cursoTags">' +
+      (c.tipo ? '<span class="tipoTag">' + esc(NOMBRE_TIPO[c.tipo] || c.tipo) + '</span>' : '') +
+      (c.materia || []).map((t) => '<span>' + esc(t) + '</span>').join('') + '</div>' +
       '</a>';
   }).join('');
 }
@@ -392,6 +403,13 @@ document.addEventListener('click', (ev) => {
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b === nav));
     for (const v of ['panel', 'registro', 'enlaces', 'directorio', 'acerca']) $('#' + v).hidden = v !== estado.vista;
     if (estado.vista === 'enlaces') cargarCursos();
+    return;
+  }
+  const tipoBtn = ev.target.closest('[data-tipo]');
+  if (tipoBtn) {
+    estado.tipo = estado.tipo === tipoBtn.dataset.tipo ? '' : tipoBtn.dataset.tipo;
+    pintarTagsCursos();
+    pintarListaCursos();
     return;
   }
   const etiqueta = ev.target.closest('[data-tag]');
@@ -638,6 +656,33 @@ async function cargarContenedores() {
   pintarContenedores();
 }
 
+// Compara con la última lista vista: si un contenedor desaparece, se avisa.
+// No puede pasar por el panel (el agente no tiene verbo de borrado);
+// si pasa, es señal de que alguien lo hizo por consola.
+const CLAVE_VISTOS = 'tkpanel.contenedores.vistos';
+
+function avisarDesaparecidos(lista) {
+  const caja = $('#aviso-desaparecidos');
+  if (!caja) return;
+  let previos = {};
+  try { previos = JSON.parse(localStorage.getItem(CLAVE_VISTOS) || '{}'); } catch { previos = {}; }
+  const ahora = {};
+  for (const c of lista) ahora[c.nombre] = previos[c.nombre] || new Date().toISOString();
+  const faltan = Object.keys(previos).filter((n) => !(n in ahora));
+  if (faltan.length) {
+    const cuando = previos[faltan[0]] ? new Date(previos[faltan[0]]) : null;
+    const hora = cuando ? cuando.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '';
+    caja.hidden = false;
+    caja.innerHTML = `<strong>FALTAN ${faltan.length} CONTENEDOR${faltan.length > 1 ? 'ES' : ''}</strong>
+      <span>${faltan.map(esc).join(', ')}${hora ? ' · vistos por última vez a las ' + hora : ''}</span>
+      <small>El panel no puede borrar contenedores: alguien lo ha hecho por consola.</small>`;
+  } else {
+    caja.hidden = true;
+    caja.innerHTML = '';
+  }
+  try { localStorage.setItem(CLAVE_VISTOS, JSON.stringify(ahora)); } catch {}
+}
+
 function pintarContenedores() {
   const caja = $('#contenedores');
   const sect = $('#sect-contenedores');
@@ -650,6 +695,7 @@ function pintarContenedores() {
   }
   sect.hidden = false;
   $('#n-cont').textContent = lista.length;
+  avisarDesaparecidos(lista);
   caja.innerHTML = lista.map((c) => {
     const estadoCls = c.estado === 'running' ? 'arriba' : 'sin';
     const etiquetas = [

@@ -38,7 +38,10 @@ export function puertaEnlace() {
 }
 
 export function tkpanelBridge({ agente, secreto } = {}) {
-  const destino = () => agente || ('http://' + puertaEnlace() + ':8791');
+  // El puerto del agente se puede fijar por entorno para no chocar con otro
+  // servicio que ya publique 8791 en el host.
+  const puertoAgente = Number(process.env.TKPANEL_AGENTE_PUERTO || 8791);
+  const destino = () => agente || ('http://' + puertaEnlace() + ':' + puertoAgente);
   return async (req, res) => {
     const AGENTE = destino();
     const verbo = String(req.params?.verbo || req.path.replace(/^\//, '') || '');
