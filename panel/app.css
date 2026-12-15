@@ -290,3 +290,33 @@ border-radius:10px;display:flex;flex-direction:column;gap:3px;font-size:12px;col
 .ct-nota.ok{color:var(--ok);border-color:rgba(61,220,151,.4)}
 .ct-nota.aviso{color:var(--warn);border-color:rgba(240,185,84,.45)}
 .ct-nota.mal{color:var(--bad);border-color:rgba(242,105,92,.5)}
+
+/* Registro legible */
+.reg-lista{display:flex;flex-direction:column}
+.reg-fila{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:baseline;
+padding:10px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.reg-fila:last-child{border-bottom:0}
+.reg-fila time{font:10.5px var(--mono);color:var(--dim2)}
+.reg-fila b{color:var(--txt);font-weight:600}
+.reg-fila .det{color:var(--dim);font-size:11.5px}
+.reg-fila .causa{display:block;font:10.5px var(--mono);color:var(--warn);margin-top:3px}
+.reg-fila .origen{font:10px var(--mono);color:var(--dim2)}
+.reg-fila.mal b{color:#f2a79e}
+.reg-fila.ok b{color:var(--ok)}
+
+/* Registro plegable */
+.reg-sec>summary, .reg-dia>summary, .reg-auto>summary{cursor:pointer;list-style:none;display:flex;
+align-items:baseline;gap:8px;padding:6px 0;font-size:12px;color:var(--txt);font-weight:600}
+.reg-sec>summary::-webkit-details-marker, .reg-dia>summary::-webkit-details-marker,
+.reg-auto>summary::-webkit-details-marker{display:none}
+.reg-sec>summary::before, .reg-dia>summary::before, .reg-auto>summary::before{content:'▸';color:var(--dim2);font-size:10px}
+.reg-sec[open]>summary::before, .reg-dia[open]>summary::before, .reg-auto[open]>summary::before{content:'▾'}
+.reg-sec>summary .n, .reg-dia>summary .n, .reg-auto>summary .n{font:10px var(--mono);color:var(--dim2);font-weight:400}
+.reg-dia{margin:2px 0;border-bottom:1px solid var(--line)}
+.reg-dia:last-child{border-bottom:0}
+.reg-dia>summary{font-size:11px;color:var(--dim2);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.reg-auto{margin-top:10px;border-top:1px dashed var(--line2);padding-top:6px}
+.reg-auto>summary{font-size:11px;color:var(--dim2);font-weight:500}
+.reg-nota{font-size:10.5px;color:var(--dim2);margin:4px 0 6px;line-height:1.5}
+.reg-fila.auto b{color:var(--dim);font-weight:500}
+.reg-fila .veces{font:11px var(--mono);color:var(--dim2);margin-left:4px}

@@ -63,7 +63,7 @@
         <div id="acciones"><div class="pend">Aquí aparecerá lo que se ejecute y lo que se rechace.</div></div>
       </div>
       <div class="box">
-        <h3>Alcance <span>v0.4</span></h3>
+        <h3>Alcance <span data-v-panel></span></h3>
         <div class="pend">
           <b>Acciones reales</b> sobre contenedores Docker del host, firmadas y auditadas.
           <br>Las apps que viven dentro del contenedor de Hermes siguen en solo lectura.
@@ -76,19 +76,8 @@
 
 <main id="registro" hidden>
   <h1>Registro</h1>
-  <div class="sub">Sondeos y eventos guardados en SQLite. Solo lectura.</div>
-  <div class="box mt" id="caja-registro">
-    <h3>Sondeos recientes <span id="n-sondeos">—</span></h3>
-    <table class="tabla"><thead>
-      <tr><th>Hora</th><th>App</th><th>Código</th><th>Latencia</th><th>Resultado</th></tr>
-    </thead><tbody id="tb-sondeos"></tbody></table>
-  </div>
-  <div class="box mt">
-    <h3>Eventos</h3>
-    <table class="tabla"><thead>
-      <tr><th>Hora</th><th>Tipo</th><th>App</th><th>Detalle</th></tr>
-    </thead><tbody id="tb-eventos"></tbody></table>
-  </div>
+  <div class="sub">Últimos 7 días. Arriba lo que pediste tú; abajo lo que pasó solo. El sondeo no se escribe aquí.</div>
+  <div class="box mt" id="caja-registro-lista"></div>
 </main>
 
 
@@ -180,7 +169,7 @@
 
 <main id="acerca" hidden>
   <h1>Acerca de TKPanel</h1>
-  <div class="sub">v0.4 «Operador» · lee y administra</div>
+  <div class="sub"><span data-v-panel></span> · lee y administra</div>
   <div class="box mt">
     <h3>Cómo funciona</h3>
     <div class="pend">
@@ -190,7 +179,7 @@
       <b>estado.json</b> es la foto que lee esta página cada 15 s. Nada se inventa: si una app
       no responde, se ve como «sin respuesta» con el código y la latencia reales.<br><br>
       Para las acciones hay dos piezas más: el panel firma cada orden con <b>HMAC-SHA256</b> y la
-      manda al <b>agente del host</b>, que solo entiende nueve verbos cerrados y habla con Docker a
+      manda al <b>agente del host</b>, que solo entiende verbos cerrados y habla con Docker a
       través de un proxy con lista blanca. El demonio nunca queda expuesto a la web.<br><br>
       Las métricas de CPU, RAM, carga y disco vienen de <b>/proc</b> y del sistema de archivos
       del servidor, así que son del VPS completo, no estimaciones.
@@ -203,8 +192,8 @@
       el catálogo del agente. Antes de tocar uno comprueba sus montajes: si una fuente desapareció,
       se niega con el motivo en vez de dejarlo caído.<br><br>
       Las apps que viven <b>dentro</b> del contenedor de Hermes siguen en solo lectura: operarlas
-      exigiría ejecutar comandos dentro de un contenedor, y eso no se hace. Tampoco hay despliegue
-      desde Git ni copias de seguridad todavía: son la v1.0.
+      exigiría ejecutar comandos dentro de un contenedor, y eso no se hace. Las copias diarias cubren
+      las carpetas declaradas de cada app; la foto completa de un contenedor es manual, a propósito.
     </div>
   </div>
 </main>
@@ -220,7 +209,7 @@
 </div>
 
 <footer class="foot">
-  <span>TKPanel v0.4 · operador</span>
+  <span>TKPanel <span data-v-panel></span></span>
   <span id="gen">—</span>
   <span>datos reales del servidor</span>
   <span>AGPL-3.0</span>

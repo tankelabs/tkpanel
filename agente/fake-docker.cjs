@@ -10,7 +10,7 @@ const estado = {
     montajes: [{ Type: 'volume', Name: 'vol-demo', Destination: '/data' }] },
   'demo-publico': { Running: true, Status: 'running', StartedAt: '2026-12-11T09:00:00Z', RestartCount: 0, imagen: 'demo:3.0',
     privilegiado: true, puertos: { '9000/tcp': [{ HostIp: '0.0.0.0', HostPort: '9000' }] } },
-  'demo-parada': { Running: false, Status: 'exited', StartedAt: '2026-12-09T10:00:00Z', RestartCount: 5, imagen: 'demo:2.1' },
+  'demo-parada': { Running: false, Status: 'exited', StartedAt: '2026-12-09T10:00:00Z', RestartCount: 5, imagen: 'demo:2.1', oom: true, exitCode: 137 },
   'demo-rota': { Running: true, Status: 'running', StartedAt: '2026-12-10T18:00:00Z', RestartCount: 0, imagen: 'nginx:alpine',
     mount: { Type: 'bind', Source: '/srv/no-existe/default.conf', Destination: '/etc/nginx/conf.d/default.conf' } }
 };
@@ -91,7 +91,9 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({
       Id: 'id-' + nombre + '-1234567890', Name: '/' + nombre, RestartCount: c.RestartCount, Created: '2026-12-01T00:00:00Z',
-      State: { Running: c.Running, Status: c.Status, StartedAt: c.StartedAt },
+      State: { Running: c.Running, Status: c.Status, StartedAt: c.StartedAt,
+        ExitCode: c.Running ? 0 : (c.exitCode ?? 137), OOMKilled: !!c.oom,
+        FinishedAt: c.Running ? '0001-01-01T00:00:00Z' : '2026-12-12T04:11:00Z', Error: '' },
       Config: { Image: c.imagen, Env: ['A=1'], Cmd: ['nginx'], Labels: {} },
       HostConfig: {
         RestartPolicy: { Name: 'unless-stopped' },

@@ -3,6 +3,45 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.8.3] — 2026-12-15
+
+### Cambiado
+
+- El estado de las tarjetas ya no lo escribe un sondeador aparte: el agente sondea también las
+  apps del catálogo (clave `catalogo` en `agent.json`) y expone en `GET /api/v1/estado` un bloque
+  `panel` con métricas del host, última sonda y 24 muestras de historial por app.
+- La interfaz se alimenta de `catalogo.json` + ese bloque; `estado.json` solo queda como respaldo
+  mientras el agente instalado no traiga el bloque.
+
+## [0.8.2] — 2026-12-15
+
+### Cambiado
+
+- El panel dice una sola versión (`PANEL_VERSION`): se acabaron el `v0.4` escrito a mano en
+  Acerca/Alcance/pie y el «agente v0.1» que venía del sondeador simulado. La versión del agente
+  se pregunta en vivo a `/api/tkpanel/estado`.
+- Registro plegable: secciones y días como `details`, repetidos agrupados por acción y app en
+  ventanas de 5 min, y las lecturas automáticas apartadas tras un desplegable.
+- El refresco automático del panel se detiene con la pestaña oculta y baja a 60 s; la salud de
+  las copias se deduce de la auditoría en vez de pedir `copias` a cada app.
+- Las lecturas del refresco se marcan `auto` y el agente las guarda como tales (también en error).
+- Acerca: texto al día (sin «nueve verbos» ni «copias son la v1.0»).
+
+## [0.8.1] — 2026-12-12
+
+### Añadido
+
+- Verbo `registro`: devuelve las acciones y los sucesos de los últimos 7 días.
+- Sucesos por transición: el sondeo (60 s) alimenta el estado, pero solo se anota cuando algo
+  cambia —caída con su motivo, vuelta con el tiempo caído—. La causa se lee del contenedor parado:
+  código de salida y marca de OOM.
+- Vista Registro con dos listas en lenguaje llano: acciones y sucesos. 11 pruebas.
+
+### Cambiado
+
+- Consultar el registro no se audita: leer el historial no ensucia el historial.
+- Retención de sucesos: 7 días, podada sola.
+
 ## [0.8.0] — 2026-12-12
 
 ### Añadido

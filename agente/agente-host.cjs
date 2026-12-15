@@ -9,11 +9,12 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const os = require('node:os');
 
-const VERSION = '0.8.0';
+const VERSION = '0.8.3';
 const VENTANA_MS = 30000;
 const MAX_CUERPO = 8 * 1024;
-const VERBOS = new Set(['contenedores', 'foto', 'fotos', 'recrear', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
+const VERBOS = new Set(['registro', 'contenedores', 'foto', 'fotos', 'recrear', 'ps', 'health', 'logs', 'up', 'down', 'restart', 'copias', 'backup', 'restore', 'deploy']);
 const NO_IMPLEMENTADOS = new Set(['deploy']);
 
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : d; };
@@ -183,8 +184,9 @@ async function diagnostico() {
   process.exit(fallas ? 1 : 0);
 }
 
-function auditar(verbo, app, resultado, detalle, origen) {
-  const linea = JSON.stringify({ ts: Date.now(), verbo, app, resultado, detalle, origen }) + '\n';
+function auditar(verbo, app, resultado, detalle, origen, auto) {
+  // `auto` marca las lecturas que hace el refresco del panel, no una persona.
+  const linea = JSON.stringify({ ts: Date.now(), verbo, app, resultado, detalle, origen, ...(auto ? { auto: true } : {}) }) + '\n';
   try { fs.appendFileSync(AUDITORIA, linea); } catch {}
   if (cfg.verbose) process.stdout.write(linea);
 }
@@ -625,6 +627,201 @@ async function restaurar(app, backupId) {
 }
 
 // ---------- Verbos ----------
+// ---------- Sucesos: lo que pasa solo ----------
+// El sondeo no se registra: alimenta el estado de las tarjetas. Aquí solo se
+// anotan los cambios (arriba→abajo, abajo→arriba) con su motivo y duración.
+// La causa de una caída se lee del contenedor parado: código de salida y OOM.
+const SUCESOS = cfg.sucesos || '/var/log/tkpanel/sucesos.jsonl';
+// Lo último que se vio de cada app y su historial corto, para el panel.
+const ULTIMO_SONDEO = new Map();
+const HISTORIAL_SONDEO = new Map();
+let CPU_PREV = null;
+const SONDEO_MS = Number(cfg.sondeoMs || 60000);
+const DIAS_REGISTRO = Number(cfg.diasRegistro || 7);
+let memoriaApps = new Map();
+
+function anotarSuceso(s) {
+  try { fs.appendFileSync(SUCESOS, JSON.stringify(s) + '\n'); } catch (e) { console.error('suceso no escrito:', e.message); }
+}
+
+async function porQueSeCayo(app) {
+  if (!app.contenedor) return null;
+  try {
+    const c = await docker('/containers/' + encodeURIComponent(app.contenedor) + '/json');
+    const st = c.State || {};
+    if (st.Running) return null;
+    const piezas = [];
+    if (st.OOMKilled) piezas.push('sin memoria (OOM)');
+    if (st.ExitCode === 0) piezas.push('salió limpio');
+    else if (st.ExitCode === 137) piezas.push('lo mataron (137)');
+    else if (st.ExitCode === 143) piezas.push('se le pidió parar (143)');
+    else if (typeof st.ExitCode === 'number') piezas.push('código ' + st.ExitCode);
+    if (st.Error) piezas.push(st.Error);
+    if (st.FinishedAt) piezas.push('a las ' + new Date(st.FinishedAt).toISOString().slice(11, 19));
+    return piezas.join(' · ') || 'sin datos del contenedor';
+  } catch { return null; }
+}
+
+function podarSucesos() {
+  try {
+    const corte = Date.now() - DIAS_REGISTRO * 86400000;
+    const lineas = fs.readFileSync(SUCESOS, 'utf8').trim().split('\n').filter(Boolean);
+    const vivas = lineas.filter((l) => {
+      try { return new Date(JSON.parse(l).ts).getTime() >= corte; } catch { return false; }
+    });
+    if (vivas.length !== lineas.length) fs.writeFileSync(SUCESOS, vivas.join('\n') + (vivas.length ? '\n' : ''));
+  } catch {}
+}
+
+async function sondar(app) {
+  if (!app.probe) return null;
+  const t0 = Date.now();
+  try {
+    const r = await fetch(app.probe, { signal: AbortSignal.timeout(2500), redirect: 'manual' });
+    const ms = Date.now() - t0;
+    return { arriba: r.status < 400, codigo: r.status, ms,
+      motivo: r.status < 400 ? '' : 'HTTP ' + r.status };
+  } catch (e) {
+    const ms = Date.now() - t0;
+    const cod = e.cause && e.cause.code;
+    const motivo = e.name === 'TimeoutError' ? 'tiempo agotado (2,5 s)'
+      : cod === 'ECONNREFUSED' ? 'no conecta' : cod === 'ENOTFOUND' ? 'el nombre no resuelve' : 'no responde';
+    return { arriba: false, codigo: 0, ms, motivo };
+  }
+}
+
+// Apps del catálogo del panel: el agente las sondea además de las suyas, para
+// que el panel tenga UNA sola fuente de estado (la que antes escribía agente.mjs).
+function appsDelCatalogo() {
+  if (!cfg.catalogo) return [];
+  try {
+    const cat = JSON.parse(fs.readFileSync(cfg.catalogo, 'utf8'));
+    return (cat.apps || []).filter((a) => a && a.id && a.probe && !APPS.has(a.id))
+      .map((a) => ({ id: a.id, nombre: a.nombre || a.id, probe: a.probe }));
+  } catch { return []; }
+}
+
+async function ronda() {
+  const lista = [...APPS.values(), ...appsDelCatalogo()];
+  for (const app of lista) {
+    const s = await sondar(app);
+    if (!s) continue;
+    const prev = memoriaApps.get(app.id);
+    const ts = new Date().toISOString();
+    ULTIMO_SONDEO.set(app.id, { arriba: s.arriba, codigo: s.codigo, ms: s.ms, ts, motivo: s.motivo || '' });
+    const h = HISTORIAL_SONDEO.get(app.id) || [];
+    h.push({ ts: Date.now(), ok: s.arriba ? 1 : 0, ms: s.ms });
+    if (h.length > 24) h.shift();
+    HISTORIAL_SONDEO.set(app.id, h);
+    if (!prev) { memoriaApps.set(app.id, { arriba: s.arriba, desde: ts }); continue; }
+    if (prev.arriba && !s.arriba) {
+      const causa = await porQueSeCayo(app);
+      anotarSuceso({ ts, tipo: 'caida', app: app.id, nombre: app.nombre || app.id,
+        motivo: s.motivo, codigo: s.codigo, causa });
+      memoriaApps.set(app.id, { arriba: false, desde: ts, motivo: s.motivo });
+    } else if (!prev.arriba && s.arriba) {
+      const seg = Math.max(1, Math.round((new Date(ts) - new Date(prev.desde)) / 1000));
+      anotarSuceso({ ts, tipo: 'vuelta', app: app.id, nombre: app.nombre || app.id,
+        caidoSeg: seg, motivo: prev.motivo || '' });
+      memoriaApps.set(app.id, { arriba: true, desde: ts });
+    }
+  }
+  podarSucesos();
+}
+
+if (cfg.sondeo !== false && APPS.size) {
+  ronda().catch(() => {});
+  setInterval(() => ronda().catch(() => {}), SONDEO_MS).unref();
+}
+
+// ---------- Estado para el panel ----------
+// Lo que antes fabricaba un sondeador aparte (agente.mjs) sale de aquí: las
+// métricas son del host y los sondeos, los que este mismo agente ya hace.
+function metricasHost() {
+  let cpuPct = null;
+  try {
+    const l = fs.readFileSync('/proc/stat', 'utf8').split('\n')[0].trim().split(/\s+/).slice(1).map(Number);
+    const [u, n, s, i, io, irq, sirq, steal] = l;
+    const ahora = { total: u + n + s + i + io + irq + sirq + steal, idle: i + io };
+    if (CPU_PREV && ahora.total > CPU_PREV.total) {
+      const dt = ahora.total - CPU_PREV.total;
+      const di = ahora.idle - CPU_PREV.idle;
+      cpuPct = Math.max(0, Math.min(100, (1 - di / dt) * 100));
+    }
+    CPU_PREV = ahora;
+  } catch {}
+  const mem = {};
+  try {
+    for (const linea of fs.readFileSync('/proc/meminfo', 'utf8').split('\n')) {
+      const m = linea.match(/^(\w+):\s+(\d+)/);
+      if (m) mem[m[1]] = Number(m[2]) * 1024;
+    }
+  } catch {}
+  const [c1, c5, c15] = os.loadavg();
+  let disco = null;
+  try {
+    const st = fs.statfsSync('/');
+    const total = st.blocks * st.bsize;
+    const libre = st.bavail * st.bsize;
+    disco = { total, usado: total - libre, libre, pct: Math.round(((total - libre) / total) * 100) };
+  } catch {}
+  return {
+    cpuPct: cpuPct === null ? null : Math.round(cpuPct * 10) / 10,
+    carga: [c1, c5, c15],
+    ram: {
+      total: mem.MemTotal || 0,
+      usado: (mem.MemTotal || 0) - (mem.MemAvailable || 0),
+      disponible: mem.MemAvailable || 0,
+      pct: mem.MemTotal ? Math.round((1 - mem.MemAvailable / mem.MemTotal) * 100) : 0
+    },
+    disco, uptimeSeg: Math.floor(os.uptime()), cpus: os.cpus().length
+  };
+}
+
+function ipDelHost() {
+  for (const lista of Object.values(os.networkInterfaces())) {
+    for (const d of lista || []) {
+      if (d.family === 'IPv4' && !d.internal && !d.address.startsWith('100.') && !d.address.startsWith('169.254.')) return d.address;
+    }
+  }
+  return '';
+}
+
+function estadoPanel() {
+  const apps = {};
+  for (const id of ULTIMO_SONDEO.keys()) {
+    const u = ULTIMO_SONDEO.get(id);
+    apps[id] = {
+      estado: u.arriba ? 'arriba' : (u.codigo ? 'error' : 'sin respuesta'),
+      codigo: u.codigo || null, ms: u.ms, error: u.motivo || null, ts: u.ts
+    };
+  }
+  return {
+    generado: new Date().toISOString(),
+    servidor: { nombre: os.hostname(), ip: ipDelHost() },
+    metricas: metricasHost(),
+    apps,
+    historial: Object.fromEntries(HISTORIAL_SONDEO)
+  };
+}
+
+// Registro para el panel: acciones (lo que se pidió) y sucesos (lo que pasó solo).
+function leerJsonl(ruta, max) {
+  try {
+    return fs.readFileSync(ruta, 'utf8').trim().split('\n').filter(Boolean).slice(-max)
+      .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  } catch { return []; }
+}
+
+function registro(dias) {
+  const d = Math.min(Math.max(Number(dias) || DIAS_REGISTRO, 1), 30);
+  const corte = Date.now() - d * 86400000;
+  const acciones = leerJsonl(AUDITORIA, 2000).filter((x) => (Number(x.ts) || 0) >= corte)
+    .map((x) => ({ ts: new Date(x.ts).toISOString(), verbo: x.verbo, app: x.app || '', resultado: x.resultado, detalle: x.detalle || '', origen: x.origen || '', auto: x.auto === true }));
+  const sucesos = leerJsonl(SUCESOS, 2000).filter((x) => new Date(x.ts).getTime() >= corte);
+  return { dias: d, acciones, sucesos, sondeoMs: SONDEO_MS };
+}
+
 // ---------- Clasificación de contenedores ----------
 // Responde a dos preguntas que el panel necesita antes de tocar nada:
 //  1. ¿Dónde viven los datos? (si viven dentro, una ficha no los recupera)
@@ -872,6 +1069,7 @@ async function recrear(app, fotoId) {
 async function ejecutar(verbo, datos) {
   const app = APPS.get(datos.app) || { id: datos.app, contenedor: datos.app };
 
+  if (verbo === 'registro') return { ok: true, ...registro(datos.dias) };
   if (verbo === 'foto') return foto(app);
   if (verbo === 'fotos') return { ok: true, app: app.id, fotos: fotosDe(app) };
   if (verbo === 'recrear') return recrear(app, String(datos.foto || ''));
@@ -999,7 +1197,7 @@ function contenedorSuelto(nombre) {
 
 function validar(verbo, datos) {
   if (!datos || typeof datos !== 'object' || Array.isArray(datos)) return 'cuerpo inválido';
-  if (verbo === 'contenedores') return null;
+  if (verbo === 'contenedores' || verbo === 'registro') return null;
   if (typeof datos.app !== 'string' || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(datos.app)) return 'app inválida';
   if (!APPS.has(datos.app) && !contenedorSuelto(datos.app)) return 'app desconocida';
   if (!APPS.has(datos.app) && PROTEGIDAS.has(datos.app)) return 'contenedor protegido';
@@ -1048,7 +1246,8 @@ const servidor = http.createServer((req, res) => {
       bind: BIND + ':' + PUERTO, docker: DOCKER,
       apps: [...APPS.keys()], verbos: [...VERBOS], noImplementados: [...NO_IMPLEMENTADOS],
       programacion: programacion(),
-      copias: saludCopias()
+      copias: saludCopias(),
+      panel: estadoPanel()
     });
   }
 
@@ -1089,11 +1288,11 @@ const servidor = http.createServer((req, res) => {
     try {
       const salida = await ejecutar(verbo, datos);
       const rechazado = salida.ok === false;
-      auditar(verbo, datos.app, rechazado ? 'rechazo' : 'ok', rechazado ? salida.error : (salida.detalle || (salida.ms ? salida.ms + ' ms' : 'hecho')), origen);
+      if (verbo !== 'registro') auditar(verbo, datos.app, rechazado ? 'rechazo' : 'ok', rechazado ? salida.error : (salida.detalle || (salida.ms ? salida.ms + ' ms' : 'hecho')), origen, datos.auto === true);
       return responder(res, rechazado ? 501 : 200, salida);
     } catch (e) {
       const codigo = e.codigo && e.codigo >= 400 && e.codigo < 600 ? e.codigo : 500;
-      auditar(verbo, datos.app, 'error', e.message, origen);
+      auditar(verbo, datos.app, 'error', e.message, origen, datos.auto === true);
       return responder(res, codigo, { ok: false, error: e.message });
     }
   });

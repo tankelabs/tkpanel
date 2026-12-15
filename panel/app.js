@@ -1,6 +1,7 @@
 'use strict';
 
-// TKPanel v0.1 — interfaz de solo lectura sobre estado.json.
+// TKPanel — interfaz del panel. La versión vive en un solo sitio: PANEL_VERSION.
+const PANEL_VERSION = '0.8.3';
 // Sin estilos en línea: la CSP del panel los bloquea, así que todo va por clases.
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -115,12 +116,26 @@ function tarjeta(a) {
   </article>`;
 }
 
+// Un solo sitio para la versión del panel; la del agente se pregunta al agente.
+async function cargarVersiones() {
+  document.querySelectorAll('[data-v-panel]').forEach((el) => { el.textContent = PANEL_VERSION; });
+  try {
+    const r = await fetch('/api/tkpanel/estado', { cache: 'no-store', credentials: 'same-origin' });
+    if (!r.ok) return;
+    const j = await r.json();
+    if (j.version) estado.vAgente = j.version;
+  } catch {}
+  document.querySelectorAll('[data-v-agente]').forEach((el) => {
+    el.textContent = estado.vAgente ? 'agente ' + estado.vAgente : 'agente —';
+  });
+}
+
 function pintarPanel() {
   const d = estado.datos;
   if (!d) return;
   const m = d.metricas;
 
-  $('#host').innerHTML = `<b>${esc(d.servidor.nombre)}</b> · ${esc(d.servidor.ip)}<br>agente v${esc(d.version)} · ${esc(hace(Date.now() - Date.parse(d.generado)))}`;
+  $('#host').innerHTML = `<b>${esc(d.servidor.nombre)}</b> · ${esc(d.servidor.ip)}<br><span data-v-agente>${estado.vAgente ? 'agente ' + esc(estado.vAgente) : 'agente —'}</span> · ${esc(hace(Date.now() - Date.parse(d.generado)))}`;
   $('#gen').textContent = 'estado: ' + fecha(d.generado);
   $('#sub').innerHTML = `Último sondeo hace <b>${esc(hace(Date.now() - Date.parse(d.generado)))}</b> · ${d.resumen.total} apps declaradas · se refresca cada 15 s`;
 
@@ -198,9 +213,162 @@ function pintarGrid() {
     : '<div class="pend">Ninguna app coincide con el filtro.</div>';
 }
 
+// ---------- Registro legible ----------
+// Dos listas: acciones (lo que se pidió) y sucesos (lo que pasó solo).
+const VERBO_LEGIBLE = {
+  ps: 'Estado', logs: 'Registros', restart: 'Reiniciar', up: 'Iniciar', down: 'Detener',
+  backup: 'Copia', restore: 'Restaurar', copias: 'Listar copias', foto: 'Foto',
+  recrear: 'Recrear', health: 'Salud', contenedores: 'Listar contenedores', deploy: 'Desplegar'
+};
+
+function hora(iso) {
+  try { return new Date(iso).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+  catch { return '—'; }
+}
+
+function duracion(seg) {
+  if (seg < 60) return seg + ' s';
+  if (seg < 3600) return Math.round(seg / 60) + ' min';
+  return Math.round(seg / 3600) + ' h';
+}
+
+async function cargarRegistro() {
+  if (!$('#caja-registro-lista')) return;
+  try {
+    const { codigo, json } = await post('registro', { dias: 7 });
+    if (codigo >= 400) throw new Error(json.error || codigo);
+    estado.registro = json;
+  } catch {
+    estado.registro = null;
+  }
+  pintarRegistroLegible();
+}
+
+// Agrupa la misma acción repetida en menos de cinco minutos, aunque se cruce
+// con otras: el panel alterna «contenedores» y «copias», así que agrupar solo
+// los seguidos no plegaba nada.
+function agruparRegistro(filas, topeMin = 5) {
+  const porClave = new Map();
+  for (const f of filas) {
+    const clave = [f.verbo || f.tipo, f.app || '', f.resultado || '', f.tipo || ''].join('|');
+    if (!porClave.has(clave)) porClave.set(clave, []);
+    porClave.get(clave).push(f);
+  }
+  const grupos = [];
+  for (const [clave, lista] of porClave) {
+    let g = null;
+    for (const f of lista) {
+      const t = new Date(f.ts).getTime();
+      if (g && Math.abs(g.ultima - t) <= topeMin * 60000) {
+        g.veces += 1;
+        g.ultima = t;
+        g.desde = Math.min(g.desde, t);
+        g.hasta = Math.max(g.hasta, t);
+      } else {
+        g = { clave, f, veces: 1, desde: t, hasta: t, ultima: t };
+        grupos.push(g);
+      }
+    }
+  }
+  return grupos.sort((a, b) => b.hasta - a.hasta);
+}
+
+function diaDe(iso) {
+  const d = new Date(iso);
+  const hoy = new Date();
+  const dia = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const dif = Math.round((dia(hoy) - dia(d)) / 86400000);
+  if (dif === 0) return 'Hoy';
+  if (dif === 1) return 'Ayer';
+  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+}
+
+const HORA = (ts) => { try { return new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); } catch { return '—'; } };
+const HORA_CORTA = (ts) => { try { return new Date(ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); } catch { return '—'; } };
+const origenLegible = (o) => { const x = (o || '').replace('::ffff:', ''); return /^(127\.|172\.|::1|localhost)/.test(x) ? 'panel' : x; };
+
+function filaAccion(g) {
+  const f = g.f;
+  const mal = f.resultado !== 'ok';
+  return `<div class="reg-fila ${mal ? 'mal' : ''}">
+    <time>${esc(HORA(f.ts))}</time>
+    <div><b>${esc(VERBO_LEGIBLE[f.verbo] || f.verbo)}</b> ${esc(f.app || '')}${g.veces > 1 ? ` <span class="veces">×${g.veces}</span>` : ''}
+      <span class="det">${esc(mal ? (f.detalle || f.resultado) : (f.detalle || 'hecho'))}</span></div>
+    <span class="origen">${esc(origenLegible(f.origen))}</span></div>`;
+}
+
+function filaAuto(g) {
+  const f = g.f;
+  const rango = g.veces > 1 ? `de ${esc(HORA_CORTA(g.desde))} a ${esc(HORA_CORTA(g.hasta))}` : esc(HORA(f.ts));
+  return `<div class="reg-fila auto">
+    <time>${esc(HORA(f.ts))}</time>
+    <div><b>${esc(VERBO_LEGIBLE[f.verbo] || f.verbo)}</b> ${esc(f.app || '')}
+      ${g.veces > 1 ? `<span class="veces">×${g.veces}</span> <span class="det">${rango}</span>` : '<span class="det">automático</span>'}</div>
+    <span class="origen">${esc(origenLegible(f.origen))}</span></div>`;
+}
+
+function filaSuceso(g) {
+  const s = g.f;
+  const caida = s.tipo === 'caida';
+  const texto = caida
+    ? `dejó de responder (${s.motivo || 'sin motivo'})`
+    : `volvió a responder · estuvo ${duracion(s.caidoSeg || 0)} caído`;
+  const causa = caida && s.causa ? `<span class="causa">${esc(s.causa)}</span>` : '';
+  return `<div class="reg-fila ${caida ? 'mal' : 'ok'}">
+    <time>${esc(HORA(s.ts))}</time>
+    <div><b>${esc(s.nombre || s.app)}</b> ${esc(texto)}${causa}</div>
+    <span class="origen">${s.tipo}</span></div>`;
+}
+
+// Lista con días: Hoy y Ayer abiertos, los demás plegados.
+function listaPorDias(grupos, pintar) {
+  const dias = new Map();
+  for (const g of grupos) {
+    const k = diaDe(g.f.ts);
+    if (!dias.has(k)) dias.set(k, []);
+    dias.get(k).push(g);
+  }
+  return Array.from(dias.entries()).map(([dia, lista], i) => {
+    const abierto = i === 0 ? 'open' : '';
+    return `<details class="reg-dia" ${abierto}><summary>${esc(dia)} <span class="n">${lista.reduce((s, g) => s + g.veces, 0)}</span></summary>
+      <div class="reg-lista">${lista.map(pintar).join('')}</div></details>`;
+  }).join('');
+}
+
+function pintarRegistroLegible() {
+  const r = estado.registro;
+  const caja = $('#caja-registro-lista');
+  if (!caja) return;
+  if (!r) {
+    caja.innerHTML = '<div class="pend">El agente no tiene el registro: hace falta la versión 0.8.1 o superior.</div>';
+    return;
+  }
+  const acciones = (r.acciones || []).slice().reverse();
+  const sucesos = (r.sucesos || []).slice().reverse();
+  const manuales = acciones.filter((a) => !a.auto);
+  const autos = acciones.filter((a) => a.auto);
+
+  const gManual = agruparRegistro(manuales);
+  const gAutos = agruparRegistro(autos);
+  const gSucesos = agruparRegistro(sucesos);
+
+  const html = [`<details open class="reg-sec"><summary>Acciones <span class="n">${manuales.length}</span></summary>
+    <div class="reg-lista">${gManual.length ? listaPorDias(gManual, filaAccion) : '<div class="pend">Sin acciones en 7 días.</div>'}</div>
+    ${autos.length ? `<details class="reg-auto"><summary>${autos.length} lecturas automáticas <span class="n">${gAutos.length} grupos</span></summary>
+      <p class="reg-nota">El panel las hace solo al refrescar. Están ocultas porque no las pide nadie; quedan guardadas por si hay que revisar quién miró.</p>
+      <div class="reg-lista">${listaPorDias(gAutos, filaAuto)}</div></details>` : ''}
+  </details>`,
+  `<details ${sucesos.length ? 'open' : ''} class="reg-sec"><summary>Sucesos <span class="n">${sucesos.length}</span></summary>
+    <div class="reg-lista">${gSucesos.length ? listaPorDias(gSucesos, filaSuceso) : '<div class="pend">Sin caídas ni vueltas. Todo ha estado arriba.</div>'}</div>
+  </details>`].join('');
+  caja.innerHTML = html;
+}
+
 function pintarRegistro() {
+  // Vista antigua (sondeos en tabla). Se conserva solo como respaldo: la nueva
+  // es cargarRegistro(), con acciones y sucesos.
   const d = estado.datos;
-  if (!d) return;
+  if (!d || !$('#tb-sondeos')) return;
   const filas = [];
   for (const a of d.apps) {
     const sin = a.estado === 'sin agente';
@@ -234,18 +402,53 @@ function pintarTodo() {
 
 async function cargar() {
   try {
-    const r = await fetch('estado.json?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    estado.datos = await r.json();
+    // Una sola verdad: el catálogo dice qué hay y el agente real dice cómo está.
+    // Antes lo escribía un sondeador aparte (agente.mjs) en estado.json.
+    const [cat, est] = await Promise.all([
+      fetch('catalogo.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/tkpanel/estado?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' })
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    ]);
+    if (est && est.version) estado.vAgente = est.version;
+
+    // Mientras el agente instalado no traiga el bloque `panel` (versión anterior),
+    // se sigue leyendo estado.json: así el cambio de fuente no deja el panel a ciegas.
+    if (!est || !est.panel) {
+      const r = await fetch('estado.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!r.ok) throw new Error('el agente no responde');
+      estado.datos = await r.json();
+      pintarTodo();
+      pintarDeclaradas();
+      return;
+    }
+
+    const p = est.panel;
+    const catalogo = cat && Array.isArray(cat.apps) ? cat.apps : [];
+    const apps = catalogo.map((a) => {
+      const vivo = p.apps && p.apps[a.id];
+      const historial = (p.historial && p.historial[a.id]) || [];
+      if (!vivo) return { ...a, estado: 'sin agente', codigo: null, ms: 0, error: 'el agente no sondea esta app', historial: [], bytes: 0, titulo: null };
+      return { ...a, estado: vivo.estado, codigo: vivo.codigo, ms: vivo.ms, error: vivo.error,
+        historial, bytes: 0, titulo: null };
+    });
+    const arriba = apps.filter((a) => a.estado === 'arriba').length;
+    const sinAgente = apps.filter((a) => a.estado === 'sin agente').length;
+    estado.datos = {
+      generado: p.generado,
+      servidor: p.servidor || { nombre: '', ip: '' },
+      metricas: p.metricas,
+      apps,
+      eventos: [],
+      resumen: { total: apps.length, arriba, avisos: apps.length - arriba - sinAgente, sinAgente }
+    };
     pintarTodo();
     pintarDeclaradas();
   } catch (e) {
     $('#pill').className = 'pill w';
-    $('#pill-txt').textContent = 'sin estado.json';
-    $('#sub').textContent = 'No se pudo leer estado.json: ' + e.message + '. Ejecuta agente.mjs en el servidor.';
+    $('#pill-txt').textContent = 'sin datos del agente';
+    $('#sub').textContent = 'No se pudo leer el estado del agente: ' + e.message + '.';
   }
 }
-
 
 // Cursos: se leen del manifiesto que publica Trail. Si no hay, se dice.
 async function cargarCursos() {
@@ -403,6 +606,7 @@ document.addEventListener('click', (ev) => {
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b === nav));
     for (const v of ['panel', 'registro', 'enlaces', 'directorio', 'acerca']) $('#' + v).hidden = v !== estado.vista;
     if (estado.vista === 'enlaces') cargarCursos();
+    if (estado.vista === 'registro') cargarRegistro();
     return;
   }
   const tipoBtn = ev.target.closest('[data-tipo]');
@@ -480,11 +684,13 @@ const PELIGRO = new Set(['restart', 'down', 'backup']);
 const appPorId = (id) => (estado.datos?.apps || []).find((a) => a.id === id);
 const puedeActuar = (app) => estado.agente === true && !!app && app.gestion === 'host';
 
-async function post(verbo, datos) {
+async function post(verbo, datos, opciones = {}) {
+  // Las lecturas del refresco van marcadas para que el registro las aparte.
+  const cuerpo = opciones.auto ? { ...datos, auto: true } : datos;
   const r = await fetch('/api/tkpanel/' + verbo, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(datos)
+    body: JSON.stringify(cuerpo)
   });
   const json = await r.json().catch(() => ({ ok: false, error: 'respuesta ilegible' }));
   return { codigo: r.status, json };
@@ -525,7 +731,7 @@ function abrirHoja(id) {
     $('#hoja-estado').innerHTML = `<div class="confirma"><b>Tu sesión del panel está cerrada.</b>
       Vuelve a entrar para poder actuar: <a href="/">entrar al panel</a>.</div>`;
   } else if (!permiso) {
-    $('#hoja-estado').innerHTML = `<div class="confirma">El agente v0.4 no está instalado en este servidor.
+    $('#hoja-estado').innerHTML = `<div class="confirma">El agente no está instalado en este servidor.
       Estas acciones no se pueden ejecutar desde aquí.</div>`;
   }
 }
@@ -646,34 +852,31 @@ async function ejecutarRestaurar(idApp, idCopia) {
 
 // Salud de las copias sin pedir nada nuevo al agente: el verbo `copias` da la
 // última copia de cada app y la auditoría dice si el temporizador falló.
+// La salud de las copias deducida de la auditoría: cero llamadas al agente.
+// Antes se pedía `copias` por cada app en cada refresco — dos llamadas por
+// minuto que ensuciaban el registro sin que el usuario tocara nada.
 async function cargarSaludCopias(filas) {
   const apps = (estado.datos?.apps || []).filter((a) => a.gestion === 'host');
   if (!apps.length) { estado.salud = { apps: [] }; return; }
-  const salida = [];
-  for (const a of apps) {
-    try {
-      const { codigo, json } = await post('copias', { app: a.id });
-      if (codigo >= 400) { salida.push({ id: a.id, rutas: 0, ultima: null, fallo: null }); continue; }
-      const ultima = (json.copias || [])[0] || null;
-      const fallo = (filas || []).find((f) => f.verbo === 'backup' && f.app === a.id && f.resultado === 'error') || null;
-      salida.push({
-        id: a.id,
-        rutas: (ultima ? 1 : 0) || 1,
-        ultima: ultima ? { id: ultima.id, creada: ultima.creada, bytes: ultima.bytes } : null,
-        fallo: fallo ? { ts: fallo.ts, detalle: fallo.detalle } : null
-      });
-    } catch {
-      salida.push({ id: a.id, rutas: 1, ultima: null, fallo: null });
-    }
-  }
+  const salida = apps.map((a) => {
+    const copias = (filas || []).filter((f) => f.verbo === 'backup' && f.app === a.id);
+    const ok = copias.filter((f) => f.resultado === 'ok')[0] || null;
+    const fallo = copias.find((f) => f.resultado === 'error') || null;
+    const id = ok && /bk-[0-9]{8}-[0-9]{6}/.exec(ok.detalle || '');
+    return {
+      id: a.id, rutas: 1,
+      ultima: id ? { id: id[0], creada: new Date(ok.ts).toISOString(), bytes: null } : null,
+      fallo: fallo ? { ts: fallo.ts, detalle: fallo.detalle } : null
+    };
+  });
   estado.salud = { apps: salida };
   if (estado.datos) pintarTodo();
 }
 
 // ---------- Contenedores ----------
-async function cargarContenedores() {
+async function cargarContenedores(auto = false) {
   try {
-    const { codigo, json } = await post('contenedores', {});
+    const { codigo, json } = await post('contenedores', {}, { auto });
     if (codigo >= 400) { estado.contenedores = null; pintarContenedores(); return; }
     estado.contenedores = json.contenedores || [];
   } catch {
@@ -757,6 +960,9 @@ function pintarContenedores() {
 }
 
 async function refrescarAcciones() {
+  // Con la pestaña en segundo plano no se sondea: era la fuente de las
+  // «acciones» que aparecían sin que su dueño estuviera delante.
+  if (document.hidden && estado.agente === true) return;
   try {
     const r = await fetch('/api/tkpanel/auditoria', { cache: 'no-store', credentials: 'same-origin' });
     if (r.status === 401) {
@@ -769,7 +975,7 @@ async function refrescarAcciones() {
     const { filas } = await r.json();
     estado.agente = true;
     await cargarSaludCopias(filas);
-    cargarContenedores();
+    cargarContenedores(true);
     $('#estado-agente').textContent = 'conectado';
     $('#acciones').innerHTML = filas.length ? filas.slice(0, 6).map((f) => `<div class="act2">
         <time>${esc(new Date(f.ts).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }))}</time>
@@ -780,7 +986,7 @@ async function refrescarAcciones() {
   } catch {
     estado.agente = false;
     $('#estado-agente').textContent = 'sin agente';
-    $('#acciones').innerHTML = '<div class="pend">El agente v0.4 no está conectado en este servidor. Las tarjetas siguen funcionando en solo lectura.</div>';
+    $('#acciones').innerHTML = '<div class="pend">El agente no está conectado en este servidor. Las tarjetas siguen funcionando en solo lectura.</div>';
   }
 }
 
@@ -905,8 +1111,10 @@ document.addEventListener('click', (ev) => {
   );
 });
 
+cargarVersiones();
 cargarRutas();
 cargar();
 refrescarAcciones();
 setInterval(cargar, 15000);
-setInterval(refrescarAcciones, 20000);
+setInterval(refrescarAcciones, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescarAcciones(); });
