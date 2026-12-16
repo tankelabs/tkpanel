@@ -59,7 +59,7 @@ Debe estar `active (running)`, escuchar **solo** en la IP interna de Docker, y r
   siguen existiendo y son del tipo correcto. Si no, se niega con 409 en lugar de tumbar el
   servicio.
 - Los contenedores de la lista `protegidas` no se tocan nunca.
-- `deploy`, `backup` y `restore` responden 501: llegan en la v1.0.
+- `deploy` responde 501: no despliega desde Git a propósito.
 
 ## Directorio: dar de alta apps desde el panel
 
@@ -67,12 +67,15 @@ La pestaña **Directorio** no escribe nada: valida los datos y genera un comando
 el servidor. Ese comando respalda `agent.json` y el catálogo, añade la app a los dos y
 reinicia el agente.
 
-Las dos rutas que usa van en `panel/rutas.json`, junto a la página (no se versiona; hay una
+Las rutas que usa van en `panel/rutas.json`, junto a la página (no se versiona; hay una
 plantilla en `panel/rutas.ejemplo.json`):
 
 ```json
-{ "agente": "/etc/tkpanel/agent.json", "catalogo": "/srv/tkpanel/panel/catalogo.json" }
+{ "agente": "/etc/tkpanel/agent.json", "catalogo": "/srv/tkpanel/panel/catalogo.json", "datos": "/srv" }
 ```
+
+`datos` es la raíz de las rutas de datos que propone el alta (estática: `<datos>/apps-hub/<id>`;
+servicio: `<datos>/<id>`); por defecto `/srv`.
 
 Si falta ese archivo, el panel usa los valores por defecto y el comando generado no apuntará a
 tu catálogo: revísalo antes de pegarlo.

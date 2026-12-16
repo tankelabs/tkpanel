@@ -1,0 +1,10 @@
+{
+  "cursos": [
+    {
+      "key": "curso-demo",
+      "title": "Curso de demostración",
+      "estado": "activo",
+      "horas": 4
+    }
+  ]
+}

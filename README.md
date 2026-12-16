@@ -5,7 +5,7 @@ en el servidor y lo administra sin exponer el demonio de Docker a la web.
 
 ![Panel](docs/capturas/panel.png)
 
-`AGPL-3.0` · `v0.5 · Copias` · `Node ≥ 22 · sin dependencias en el host`
+`AGPL-3.0` · `v0.9.0` · `Node ≥ 22 · sin dependencias en el host`
 
 ---
 
@@ -31,33 +31,35 @@ sondeado de verdad, con su historial y sus botones.
 navegador -> panel -> puente firmado -> agente (host) -> proxy de socket -> Docker
 ```
 
-El panel no monta `docker.sock` ni ejecuta comandos. El agente solo entiende nueve verbos y
+El panel no monta `docker.sock` ni ejecuta comandos. El agente solo entiende verbos cerrados y
 habla con un proxy que no permite crear, borrar ni ejecutar dentro de contenedores.
+
+Capas del producto (esqueleto, módulos y personalización) en
+[docs/estructura.md](docs/estructura.md).
 
 Detalle en [docs/arquitectura.md](docs/arquitectura.md), contrato completo en
 [docs/contrato-agente.md](docs/contrato-agente.md) e instalación en
 [docs/instalacion.md](docs/instalacion.md).
 
-## Probarlo en tres comandos
+## Probarlo
+
+Hacen falta dos piezas: el **agente** (sondea, habla con Docker y expone el estado) y el
+**servidor del panel** (`nucleo/servidor.mjs`, que sirve la interfaz y guarda el acceso).
 
 ```bash
-cp catalogo.ejemplo.json panel/catalogo.json
-python3 -m http.server 8000 -d panel      # sirve la interfaz
-node agente/agente.mjs --dir panel --una  # un sondeo y sale
+cp modulos/catalogo/recetas.ejemplo.json panel/catalogo.json
+node agente/agente-host.cjs --config agente/agent.pruebas.json   # agente de ejemplo
+node nucleo/servidor.mjs --config config.json                    # alta con TOTP y panel
 ```
 
-Abre <http://127.0.0.1:8000/>. El propio panel saldrá en verde; las apps de ejemplo que no
-tengas levantadas saldrán en rojo con su código real. Para el bucle continuo, quita `--una`.
-
-Para las acciones hace falta el agente de host: compílalo con `node --experimental-sea-config`
-(su configuración está en `agente/build/`) o ejecútalo con Node, y sigue
+Paso a paso, con systemd, cortafuegos y compilación del binario, en
 [docs/instalacion.md](docs/instalacion.md).
 
 ## Qué no hace
 
 - No despliega desde Git como Coolify o Dokploy, ni gestiona PHP, MySQL, FTP o correo como
   HestiaCP o CloudPanel. No compite con ellos.
-- `deploy`, `backup` y `restore` responden 501: son la v1.0.
+- `deploy` responde 501: no despliega desde Git a propósito.
 - No administra apps que vivan dentro de otro contenedor: solo contenedores del host.
 
 ## Estado
@@ -65,8 +67,11 @@ Para las acciones hace falta el agente de host: compílalo con `node --experimen
 | Versión | Qué añade | Estado |
 |---|---|---|
 | v0.1 Espejo | Inventario, sondeos, métricas, registro | ✅ |
-| **v0.4 Operador** | Agente con verbos cerrados, acciones, auditoría, proxy de socket | ✅ |
-| **v0.5 Copias** | Copia, listado y restauración verificada por hash, con retención | ✅ |
+| v0.4 Operador | Agente con verbos cerrados, acciones, auditoría, proxy de socket | ✅ |
+| v0.5 Copias | Copia, listado y restauración verificada por hash, con retención | ✅ |
+| v0.6 Fotos | Foto de contenedor (definición, sistema, volúmenes) y `recrear` sin borrar | ✅ |
+| v0.7 Clasificación | Dónde vive el dato, red, privilegios y política de laboratorio | ✅ |
+| **v0.8 Registro y acceso** | Registro de dos listas (7 días), acceso TOTP propio, estado desde el agente | ✅ |
 | v1.0 Directorio | Plantillas instalables, alta guiada, copias programadas | Planeada |
 | v1.5 Confiable | Restauración verificada, puente con chat | Planeada |
 | v2.0 Multisede | Varios servidores y clientes con RBAC | Planeada |

@@ -3,6 +3,35 @@
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 [versionado semántico](https://semver.org/lang/es/).
 
+## [0.9.0] — 2026-12-16
+
+### Añadido
+
+- Estructura en tres capas —esqueleto, módulos y personalización— con `docs/estructura.md` como
+  mapa: `modulos/{catalogo,copias,trail,laboratorio}/`, `personalizacion/ejemplo/` y las recetas
+  de ejemplo en `modulos/catalogo/recetas.ejemplo.json`.
+- Guía interactiva en el panel (botón «¿Cómo va esto?»): recorre las vistas y subsecciones,
+  resalta el elemento de cada paso y no interviene si no se abre.
+- Alta de aplicaciones como creador: tipo (estática · servicio · contenedor) y categoría como
+  únicos datos obligatorios; identificador, puerto, ruta y acceso se deducen (estática va a
+  `apps-hub` y comparte su puerto; servicio toma el primer puerto libre desde 8800) y el comando
+  generado crea la carpeta, el `index.html` de partida y las entradas del catálogo y del agente.
+
+### Cambiado
+
+- Barra de la interfaz en cinco pestañas —Resumen · Contenedores · Aplicaciones · Enlaces ·
+  Ajustes—, con Copias, Registro y Acceso como subsecciones de Ajustes. En escritorio el Resumen
+  estrena rejilla propia de dos columnas.
+- El campo del catálogo `negocio` pasa a llamarse `categoria` (la interfaz lee ambos); la
+  portada de apps-hub y su documentación de ejemplo usan ese nombre.
+- Las tarjetas conservan su acento de color tras el cambio de nombre: el CSS gana los selectores
+  por `data-categoria`, conserva los de `data-negocio` y añade color para las categorías nuevas.
+- La maqueta del esqueleto añade el módulo Conexiones MCP y su guía pasa a trece pasos.
+
+### Quitado
+
+- El sondeador simulado `agente/agente.mjs` sale del repositorio: el estado lo da el agente.
+
 ## [0.8.3] — 2026-12-15
 
 ### Cambiado

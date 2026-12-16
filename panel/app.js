@@ -1,17 +1,22 @@
 'use strict';
 
 // TKPanel — interfaz del panel. La versión vive en un solo sitio: PANEL_VERSION.
-const PANEL_VERSION = '0.8.3';
+const PANEL_VERSION = '0.9.0';
 // Sin estilos en línea: la CSP del panel los bloquea, así que todo va por clases.
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const estado = { datos: null, filtro: 'todas', q: '', abierta: null, vista: 'panel', hoja: null, agente: false };
+const estado = { datos: null, filtro: 'todas', q: '', abierta: null, vista: 'resumen', hoja: null, agente: false, sesion: null };
+const VISTAS = ['resumen', 'contenedores', 'aplicaciones', 'enlaces', 'ajustes', 'directorio', 'acerca'];
+let subAjustes = 'panel';
 
-const NEGOCIOS = {
-  privado: 'Privado', proyectos: 'Proyectos', bodega: 'Bodega',
-  producto: 'Productos', ventas: 'Ventas', referencia: 'Referencia'
+// Etiquetas legibles de la categoría de cada app (campo «categoria» en el catálogo).
+// Se acepta el nombre antiguo «negocio» para entradas sin migrar.
+const CATEGORIAS = {
+  negocio: 'Negocio', personal: 'Personal', privado: 'Privado', proyectos: 'Proyectos',
+  bodega: 'Bodega', producto: 'Productos', ventas: 'Ventas', referencia: 'Referencia',
+  contenido: 'Contenido', otro: 'Otro'
 };
 
 function bytes(n) {
@@ -95,10 +100,10 @@ function tarjeta(a) {
       ${a.puerto ? `<div><span>puerto</span><span>${a.puerto}</span></div>` : ''}
     </div>` : '';
 
-  return `<article class="app ${(a.estado === 'sin agente' && !(a.gestion === 'host' && estado.agente === true)) ? 'sinagente' : ''}" data-negocio="${esc(a.negocio)}">
+  return `<article class="app ${(a.estado === 'sin agente' && !(a.gestion === 'host' && estado.agente === true)) ? 'sinagente' : ''}" data-categoria="${esc(a.categoria || a.negocio || '')}">
     <div class="hd">
       <div class="ico">${esc(a.nombre.slice(0, 1).toUpperCase())}</div>
-      <div><div class="nm">${esc(a.nombre)}</div><div class="biz">${esc(NEGOCIOS[a.negocio] || a.negocio)}</div></div>
+      <div><div class="nm">${esc(a.nombre)}</div><div class="biz">${esc(CATEGORIAS[a.categoria || a.negocio] || a.categoria || a.negocio || '')}</div></div>
       <div class="st ${e.cls}">${esc(e.txt)}</div>
     </div>
     <div class="meta">
@@ -180,17 +185,8 @@ function pintarPanel() {
         <div class="who">${esc(a.error || ('HTTP ' + (a.codigo || '?')))} · ${a.ms} ms</div></div></div>`).join('')}
     </div>` : '') + bloqueCopias;
 
-  // negocios
-  const porNegocio = {};
-  for (const a of d.apps) (porNegocio[a.negocio] ||= []).push(a);
-  $('#negocios').innerHTML = Object.entries(porNegocio).map(([k, v]) =>
-    `<div class="bk"><span class="i"></span>${esc(NEGOCIOS[k] || k)}<span>${v.length} app${v.length > 1 ? 's' : ''}</span></div>`).join('');
-
-  $('#eventos').innerHTML = d.eventos.length
-    ? d.eventos.slice(0, 8).map((e) => `<div class="act"><time>${esc(fecha(new Date(e.ts).toISOString()))}</time>
-        <div><div class="t">${esc(e.tipo)}${e.app ? ' · ' + esc(e.app) : ''}</div>
-        <div class="who">${esc(e.detalle || '')}</div></div></div>`).join('')
-    : '<div class="pend">Sin eventos todavía.</div>';
+  // «Por negocio» y el registro antiguo salieron del Resumen: el resumen es
+  // estado, avisos, acciones y alcance. Los negocios van en cada tarjeta.
 
   pintarGrid();
 }
@@ -203,11 +199,11 @@ function pintarGrid() {
   else if (estado.filtro !== 'todas') apps = apps.filter((a) => a.tipo === estado.filtro);
   if (estado.q) {
     const q = estado.q.toLowerCase();
-    apps = apps.filter((a) => (a.nombre + ' ' + a.negocio + ' ' + a.desc).toLowerCase().includes(q));
+    apps = apps.filter((a) => (a.nombre + ' ' + (a.categoria || a.negocio || '') + ' ' + a.desc).toLowerCase().includes(q));
   }
-  // problemas primero, luego por negocio y nombre
+  // problemas primero, luego por categoría y nombre
   const peso = (a) => (a.estado === 'arriba' ? 2 : a.estado === 'sin agente' ? 3 : 1);
-  apps = apps.slice().sort((x, y) => peso(x) - peso(y) || x.negocio.localeCompare(y.negocio) || x.nombre.localeCompare(y.nombre));
+  apps = apps.slice().sort((x, y) => peso(x) - peso(y) || (x.categoria || x.negocio || '').localeCompare(y.categoria || y.negocio || '') || x.nombre.localeCompare(y.nombre));
   $('#n-apps').textContent = apps.length + '/' + d.apps.length;
   $('#grid').innerHTML = apps.length ? apps.map(tarjeta).join('')
     : '<div class="pend">Ninguna app coincide con el filtro.</div>';
@@ -236,12 +232,14 @@ async function cargarRegistro() {
   if (!$('#caja-registro-lista')) return;
   try {
     const { codigo, json } = await post('registro', { dias: 7 });
+    if (codigo === 401 || codigo === 403) { estado.sesion = false; throw new Error('sesión cerrada'); }
     if (codigo >= 400) throw new Error(json.error || codigo);
     estado.registro = json;
   } catch {
     estado.registro = null;
   }
   pintarRegistroLegible();
+  if (estado.vista === 'copias') pintarCopias();
 }
 
 // Agrupa la misma acción repetida en menos de cinco minutos, aunque se cruce
@@ -340,7 +338,9 @@ function pintarRegistroLegible() {
   const caja = $('#caja-registro-lista');
   if (!caja) return;
   if (!r) {
-    caja.innerHTML = '<div class="pend">El agente no tiene el registro: hace falta la versión 0.8.1 o superior.</div>';
+    caja.innerHTML = estado.sesion === false
+      ? '<div class="pend">La sesión del panel está cerrada. <a href="/">Entra de nuevo</a> para ver el registro.</div>'
+      : '<div class="pend">No se pudo leer el registro del agente. Comprueba que el agente esté activo.</div>';
     return;
   }
   const acciones = (r.acciones || []).slice().reverse();
@@ -395,32 +395,45 @@ function pintarRegistro() {
     : '<tr><td colspan="4">Sin eventos.</td></tr>';
 }
 
+// Ajustes con subsecciones: Panel (por defecto), Copias, Registro y Acceso.
+function abrirSubAjustes(n) {
+  subAjustes = n;
+  document.querySelectorAll('#sub-ajustes [data-sub]').forEach((b) => b.classList.toggle('on', b.dataset.sub === n));
+  for (const s of ['panel', 'copias', 'registro', 'acceso']) {
+    const el = $('#sub-' + s);
+    if (el) el.hidden = s !== n;
+  }
+  if (n === 'panel') pintarAjustes();
+  else if (n === 'copias') { pintarCopias(); cargarRegistro(); }
+  else if (n === 'registro') cargarRegistro();
+  else if (n === 'acceso') pintarAcceso();
+}
+
 function pintarTodo() {
   pintarPanel();
   pintarRegistro();
+  if (estado.vista === 'ajustes') {
+    if (subAjustes === 'copias') pintarCopias();
+    else if (subAjustes === 'acceso') pintarAcceso();
+    else if (subAjustes === 'panel') pintarAjustes();
+  }
 }
 
 async function cargar() {
   try {
     // Una sola verdad: el catálogo dice qué hay y el agente real dice cómo está.
     // Antes lo escribía un sondeador aparte (agente.mjs) en estado.json.
-    const [cat, est] = await Promise.all([
+    const [cat, resp] = await Promise.all([
       fetch('catalogo.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/tkpanel/estado?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' })
-        .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      fetch('/api/tkpanel/estado?t=' + Date.now(), { cache: 'no-store', credentials: 'same-origin' }).catch(() => null)
     ]);
+    // Sesión del panel cerrada: no hay nada que leer y se dice, en vez de enseñar
+    // la última foto guardada como si fuera actual.
+    if (resp && (resp.status === 401 || resp.status === 403)) { sesionCerrada(); return; }
+    const est = resp && resp.ok ? await resp.json().catch(() => null) : null;
     if (est && est.version) estado.vAgente = est.version;
-
-    // Mientras el agente instalado no traiga el bloque `panel` (versión anterior),
-    // se sigue leyendo estado.json: así el cambio de fuente no deja el panel a ciegas.
-    if (!est || !est.panel) {
-      const r = await fetch('estado.json?t=' + Date.now(), { cache: 'no-store' });
-      if (!r.ok) throw new Error('el agente no responde');
-      estado.datos = await r.json();
-      pintarTodo();
-      pintarDeclaradas();
-      return;
-    }
+    if (!est || !est.panel) throw new Error('el agente no responde');
+    estado.sesion = true;
 
     const p = est.panel;
     const catalogo = cat && Array.isArray(cat.apps) ? cat.apps : [];
@@ -448,6 +461,25 @@ async function cargar() {
     $('#pill-txt').textContent = 'sin datos del agente';
     $('#sub').textContent = 'No se pudo leer el estado del agente: ' + e.message + '.';
   }
+}
+
+// La sesión del panel caducó: se avisa y se ofrece volver a entrar, sin pintar
+// datos viejos que ya no son ciertos.
+function sesionCerrada() {
+  estado.sesion = false;
+  estado.datos = null;
+  estado.registro = null;
+  const pill = $('#pill');
+  if (pill) { pill.className = 'pill w'; $('#pill-txt').textContent = 'sesión cerrada'; }
+  const sub = $('#sub');
+  if (sub) sub.innerHTML = 'La sesión del panel está cerrada. <a href="/">Entra de nuevo</a> para ver el estado.';
+  const k = $('#kpis'); if (k) k.innerHTML = '';
+  const av = $('#avisos'); if (av) av.innerHTML = '';
+  const g = $('#grid'); if (g) g.innerHTML = '<div class="pend">La sesión está cerrada. <a href="/">Entra al panel</a>.</div>';
+  const lc = $('#lista-contenedores'); if (lc) lc.innerHTML = '';
+  const sec = $('#sect-contenedores'); if (sec) sec.hidden = true;
+  const act = $('#acciones'); if (act) act.innerHTML = '<div class="pend">La sesión del panel está cerrada. <a href="/">Entra al panel</a> para ver y ejecutar acciones.</div>';
+  const ea = $('#estado-agente'); if (ea) ea.textContent = 'sin sesión';
 }
 
 // Cursos: se leen del manifiesto que publica Trail. Si no hay, se dice.
@@ -604,11 +636,14 @@ document.addEventListener('click', (ev) => {
   if (nav) {
     estado.vista = nav.dataset.vista;
     document.querySelectorAll('.nav button').forEach((b) => b.classList.toggle('on', b === nav));
-    for (const v of ['panel', 'registro', 'enlaces', 'directorio', 'acerca']) $('#' + v).hidden = v !== estado.vista;
+    for (const v of VISTAS) { const el = $('#' + v); if (el) el.hidden = v !== estado.vista; }
     if (estado.vista === 'enlaces') cargarCursos();
-    if (estado.vista === 'registro') cargarRegistro();
+    if (estado.vista === 'ajustes') abrirSubAjustes(subAjustes);
+    if (estado.vista === 'directorio') actualizarAlta();
     return;
   }
+  const sub = ev.target.closest('[data-sub]');
+  if (sub) { abrirSubAjustes(sub.dataset.sub); return; }
   const tipoBtn = ev.target.closest('[data-tipo]');
   if (tipoBtn) {
     estado.tipo = estado.tipo === tipoBtn.dataset.tipo ? '' : tipoBtn.dataset.tipo;
@@ -700,7 +735,7 @@ function pseudoApp(id) {
   const c = (estado.contenedores || []).find((x) => x.nombre === id);
   if (!c) return null;
   return {
-    id: c.nombre, nombre: c.nombre, negocio: 'contenedor', tipo: 'contenedor',
+    id: c.nombre, nombre: c.nombre, categoria: 'contenedor', tipo: 'contenedor',
     origen: 'docker', acceso: 'privada', gestion: 'host', contenedor: c.nombre,
     imagen: c.imagen, pseudo: true
   };
@@ -913,7 +948,7 @@ function avisarDesaparecidos(lista) {
 }
 
 function pintarContenedores() {
-  const caja = $('#contenedores');
+  const caja = $('#lista-contenedores');
   const sect = $('#sect-contenedores');
   if (!caja || !sect) return;
   const lista = estado.contenedores;
@@ -965,12 +1000,7 @@ async function refrescarAcciones() {
   if (document.hidden && estado.agente === true) return;
   try {
     const r = await fetch('/api/tkpanel/auditoria', { cache: 'no-store', credentials: 'same-origin' });
-    if (r.status === 401) {
-      estado.agente = 'sin-sesion';
-      $('#estado-agente').textContent = 'sin sesión';
-      $('#acciones').innerHTML = '<div class="pend">La sesión del panel está cerrada. <a href="/">Entra al panel</a> para ver y ejecutar acciones.</div>';
-      return;
-    }
+    if (r.status === 401) { estado.agente = 'sin-sesion'; sesionCerrada(); return; }
     if (!r.ok) throw new Error('sin agente');
     const { filas } = await r.json();
     estado.agente = true;
@@ -1016,12 +1046,108 @@ document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarHo
 
 
 // ---------- Directorio: alta de apps ----------
+// El formulario pide lo mínimo (nombre y tipo) y deduce el resto: identificador,
+// puerto libre, contenedor y ruta. El comando generado crea la carpeta y el
+// esqueleto, además de registrar la app.
 const SLUG = /^[a-z0-9][a-z0-9-]{0,19}$/;
 const sinComillas = (s) => String(s).replace(/'/g, '').trim();
 
 // Rutas del despliegue: se leen de rutas.json (junto a la página) para que el
 // repositorio no lleve rutas de ningún servidor concreto.
-const RUTAS = { agente: '/etc/tkpanel/agent.json', catalogo: 'catalogo.json' };
+const RUTAS = { agente: '/etc/tkpanel/agent.json', catalogo: 'catalogo.json', datos: '/srv' };
+
+let altaTipo = 'estatico';
+const altaEdit = { id: false, puerto: false, ruta: false };
+
+function slugDe(nombre) {
+  return sinComillas(nombre).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || '';
+}
+
+function appsActuales() { return (estado.datos && estado.datos.apps) || []; }
+
+function puertoLibre() {
+  const usados = new Set(appsActuales().map((a) => Number(a.puerto)).filter(Boolean));
+  usados.add(8793);
+  let p = 8800;
+  while (usados.has(p) && p < 8850) p += 1;
+  return p;
+}
+
+function contenedoresListos() {
+  return (estado.contenedores || []).filter((c) => !c.protegido).map((c) => c.nombre);
+}
+
+function valoresAlta() {
+  const id = sinComillas($('#alta-id').value || '') || slugDe($('#alta-nombre').value || '');
+  const puerto = Number($('#alta-puerto').value) || 0;
+  const ruta = sinComillas($('#alta-ruta').value || '');
+  return {
+    id,
+    nombre: sinComillas($('#alta-nombre').value || '') || $('#alta-id').value || '',
+    categoria: $('#alta-categoria').value || 'negocio',
+    tipo: altaTipo,
+    puerto, ruta,
+    acceso: $('#alta-acceso').value || 'privada',
+    contenedor: altaTipo === 'contenedor' ? ($('#alta-contenedor').value || '') : (altaTipo === 'servicio' ? id : 'apps-hub')
+  };
+}
+
+// Rellena los campos deducidos y el resumen de lo que se creará.
+function actualizarAlta() {
+  const nombre = sinComillas($('#alta-nombre').value || '');
+  const id = altaEdit.id ? sinComillas($('#alta-id').value || '') : (slugDe(nombre) || sinComillas($('#alta-id').value || ''));
+  if (!altaEdit.id) $('#alta-id').value = id;
+
+  // categoría: lista de las que ya existen
+  const grupo = $('#alta-categoria');
+  if (grupo && !grupo.options.length) {
+    const usados = [...new Set(appsActuales().map((a) => a.categoria || a.negocio).filter(Boolean))];
+    const base = ['negocio', 'personal'];
+    const lista = [...base, ...usados.filter((x) => !base.includes(x) && x !== 'otro'), 'otro'];
+    grupo.innerHTML = lista.map((n) => `<option value="${esc(n)}">${esc(CATEGORIAS[n] || n)}</option>`).join('');
+  }
+
+  // campo de contenedor solo para el tipo «contenedor»
+  const campoC = $('#alta-cont-campo');
+  const selC = $('#alta-contenedor');
+  campoC.hidden = altaTipo !== 'contenedor';
+  if (altaTipo === 'contenedor' && selC && !selC.options.length) {
+    const names = contenedoresListos();
+    selC.innerHTML = names.length
+      ? names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')
+      : '<option value="">— no hay contenedores —</option>';
+  }
+
+  // valores deducidos (salvo que se hayan editado a mano en «Avanzado»)
+  if (altaTipo === 'estatico') {
+    if (!altaEdit.puerto) $('#alta-puerto').value = 8793;
+    if (!altaEdit.ruta) $('#alta-ruta').value = id ? `${RUTAS.datos}/apps-hub/${id}` : '';
+  } else if (altaTipo === 'servicio') {
+    if (!altaEdit.puerto) $('#alta-puerto').value = puertoLibre();
+    if (!altaEdit.ruta) $('#alta-ruta').value = id ? `${RUTAS.datos}/${id}` : '';
+  } else {
+    const c = (estado.contenedores || []).find((x) => x.nombre === selC.value);
+    if (!altaEdit.puerto) $('#alta-puerto').value = c && c.puertos && c.puertos.length ? c.puertos[0] : '';
+    if (!altaEdit.ruta) $('#alta-ruta').value = '';
+  }
+
+  const d = valoresAlta();
+  const r = $('#alta-resumen');
+  if (!id) { r.textContent = 'Escribe un nombre para ver qué se va a crear.'; return; }
+  const partes = [`identificador <b>${esc(id)}</b>`];
+  if (d.tipo === 'estatico') {
+    partes.push('carpeta <b>' + esc(d.ruta) + '</b> con un index.html de partida');
+    partes.push('se verá en <b>http://127.0.0.1:8793/' + esc(id) + '/</b> (comparte el puerto de apps-hub)');
+  } else if (d.tipo === 'servicio') {
+    partes.push('carpeta <b>' + esc(d.ruta) + '</b>');
+    partes.push('puerto <b>' + d.puerto + '</b>' + (d.puerto ? '' : ' (sin puerto libre)'));
+    partes.push('contenedor <b>' + esc(id) + '</b>');
+  } else {
+    partes.push('contenedor <b>' + esc(d.contenedor || '—') + '</b>' + (d.puerto ? ' · puerto ' + d.puerto : ''));
+  }
+  r.innerHTML = 'Se creará: ' + partes.join(' · ');
+}
 
 async function cargarRutas() {
   try {
@@ -1030,59 +1156,67 @@ async function cargarRutas() {
     const j = await r.json();
     if (j.agente) RUTAS.agente = j.agente;
     if (j.catalogo) RUTAS.catalogo = j.catalogo;
+    if (j.datos) RUTAS.datos = j.datos;
   } catch {}
 }
 
 function comandoAlta(d) {
-  const probe = `http://127.0.0.1:${d.puerto}/`;
+  const probe = d.tipo === 'estatico'
+    ? `http://127.0.0.1:8793/${d.id}/`
+    : `http://127.0.0.1:${d.puerto}/`;
+  const dir = d.ruta || '';
+  const archivo = d.tipo === 'estatico' ? `${dir}/index.html` : '';
+  const esqueleto = `<!doctype html><meta charset=utf-8><title>${d.nombre}</title><h1>${d.nombre}</h1>`;
+
+  const e = d.tipo === 'estatico'
+    ? `{'id':'${d.id}','nombre':'${d.nombre}','desc':'','categoria':'${d.categoria}','tipo':'estatico','origen':'archivo','probe':'${probe}','abrir':'','puerto':8793,'acceso':'${d.acceso}','ruta':'${archivo}','gestion':'contenedor'}`
+    : `{'id':'${d.id}','nombre':'${d.nombre}','desc':'','categoria':'${d.categoria}','tipo':'${d.tipo}','origen':'${d.tipo === 'contenedor' ? 'docker' : 'proceso'}','probe':'${probe}','abrir':'','puerto':${d.puerto || 0},'acceso':'${d.acceso}','gestion':'host'${dir ? `,'ruta':'${dir}'` : ''}}`;
+
+  const n = d.tipo === 'estatico' ? ''
+    : `{'id':'${d.id}','contenedor':'${d.contenedor}','probe':'${probe}'${dir ? `,'rutas':['${dir}']` : ''}}`;
+
+  // La comprobación de puerto ocupado solo aplica a «servicio»: en estática el
+  // 8793 es de apps-hub y por definición está escuchando.
+  const check = d.tipo === 'servicio' && d.puerto
+    ? [`s=socket.socket();s.settimeout(0.4);ocupado=s.connect_ex(('127.0.0.1',${d.puerto}))==0;s.close()`,
+       "assert not ocupado,'el puerto está ocupado: cámbialo en Avanzado'"]
+    : [];
+
   const py = [
-    'import json,shutil',
+    'import json,shutil,os,socket',
     `A='${RUTAS.agente}';C='${RUTAS.catalogo}'`,
     "shutil.copy(A,A+'.bak');shutil.copy(C,C+'.bak')",
-    `n={'id':'${d.id}','contenedor':'${d.contenedor}','probe':'${probe}'${d.ruta ? `,'rutas':['${d.ruta}']` : ''}}`,
-    `e={'id':'${d.id}','nombre':'${d.nombre}','desc':'','negocio':'${d.negocio}','tipo':'${d.tipo}','origen':'${d.contenedor ? 'docker' : 'archivo'}','probe':'${probe}','abrir':'/','puerto':${d.puerto},'acceso':'${d.acceso}','gestion':'${d.contenedor ? 'host' : 'contenedor'}'}`,
+    ...check,
+    dir ? `os.makedirs('${dir}',exist_ok=True)` : '',
+    archivo ? `os.path.exists('${archivo}') or open('${archivo}','x').write('${esqueleto}')` : '',
     'a=json.load(open(A));c=json.load(open(C))',
-    "a['apps']=[x for x in a['apps'] if x['id']!=n['id']]+[n]",
+    `e=${e}`,
     "c['apps']=[x for x in c['apps'] if x['id']!=e['id']]+[e]",
-    "json.dump(a,open(A,'w'),indent=2);json.dump(c,open(C,'w'),indent=2,ensure_ascii=False)",
-    "print('alta:',n['id'],'· agente',len(a['apps']),'apps · catalogo',len(c['apps']),'apps')"
-  ].join(';');
-  return `sudo python3 -c "${py}" && sudo systemctl restart tkpanel-agent && sudo systemctl is-active tkpanel-agent`;
-}
+    n ? `n=${n};a['apps']=[x for x in a['apps'] if x['id']!=n['id']]+[n]` : '',
+    "json.dump(c,open(C,'w'),indent=2,ensure_ascii=False)",
+    "json.dump(a,open(A,'w'),indent=2)",
+    `print('alta:',e['id'],'· catalogo',len(c['apps']),'apps · agente',len(a['apps']),'apps')`
+  ].filter(Boolean).join(';');
 
-function pintarDeclaradas() {
-  const lista = estado.datos?.apps || [];
-  $('#lista-declaradas').innerHTML = lista.length
-    ? lista.map((a) => `<div class="enlace"><b>${esc(a.nombre)}</b><span>${esc(a.id)} · ${esc(a.negocio)} · ${esc(a.puerto || '—')}${a.gestion === 'host' ? ' · agente' : ''}</span></div>`).join('')
-    : '<div class="pend">Todavía no hay apps en el catálogo.</div>';
+  const despues = d.tipo === 'estatico' ? '' : ' && sudo systemctl restart tkpanel-agent && sudo systemctl is-active tkpanel-agent';
+  return `sudo python3 -c "${py}"${despues}`;
 }
 
 function altaErrores(d) {
   const errores = [];
-  if (!SLUG.test(d.id)) errores.push('el identificador debe ser minúsculas, números o guiones (máx. 20)');
+  if (!SLUG.test(d.id)) errores.push('el identificador debe ser minúsculas, números o guiones (máx. 20). Escribe un nombre válido.');
   if (!d.nombre) errores.push('falta el nombre');
-  if (!d.negocio) errores.push('falta el negocio');
-  if (!Number.isInteger(d.puerto) || d.puerto < 1 || d.puerto > 65535) errores.push('el puerto debe estar entre 1 y 65535');
-  const repetido = (estado.datos?.apps || []).find((a) => a.puerto === d.puerto);
-  if (repetido) errores.push(`el puerto ${d.puerto} ya lo usa «${repetido.nombre}»`);
-  if ((estado.datos?.apps || []).some((a) => a.id === d.id)) errores.push(`ya existe una app con el identificador «${d.id}»`);
-  if (d.ruta && !d.ruta.startsWith('/')) errores.push('la ruta debe empezar por /');
-  if (d.contenedor && !SLUG.test(d.contenedor)) errores.push('el contenedor debe ser un nombre válido (minúsculas, números, guiones)');
+  if (appsActuales().some((a) => a.id === d.id)) errores.push(`ya existe una aplicación con el identificador «${d.id}»`);
+  if (d.tipo !== 'estatico' && (!Number.isInteger(d.puerto) || d.puerto < 1 || d.puerto > 65535)) {
+    errores.push('sin puerto: no hay ninguno libre en el rango, indícalo en Avanzado');
+  }
+  if (d.tipo === 'contenedor' && !d.contenedor) errores.push('elige el contenedor al que corresponde');
+  if (d.tipo !== 'contenedor' && !d.ruta) errores.push('falta la ruta de datos');
   return errores;
 }
 
 function generarAlta() {
-  const f = new FormData($('#f-alta'));
-  const d = {
-    id: sinComillas(f.get('id') || '').toLowerCase(),
-    nombre: sinComillas(f.get('nombre')),
-    negocio: sinComillas(f.get('negocio')),
-    tipo: String(f.get('tipo')),
-    puerto: Number(f.get('puerto')),
-    acceso: String(f.get('acceso')),
-    ruta: sinComillas(f.get('ruta')),
-    contenedor: sinComillas(f.get('contenedor'))
-  };
+  const d = valoresAlta();
   const salida = $('#alta-salida');
   const errores = altaErrores(d);
   if (errores.length) {
@@ -1093,12 +1227,40 @@ function generarAlta() {
   }
   salida.hidden = false;
   $('#alta-comando').textContent = comandoAlta(d);
-  const notas = [`identificador «${d.id}» libre`, `puerto ${d.puerto} libre`];
-  if (d.ruta) notas.push(`copia de datos en ${d.ruta}`);
-  else notas.push('sin ruta: la app no tendrá copias');
-  if (!d.contenedor) notas.push('sin contenedor: se verá, pero no tendrá acciones de servicio');
-  $('#alta-nota').innerHTML = 'Comprobado aquí: ' + esc(notas.join(' · ')) + '. Respaldos: los dos ficheros se guardan con sufijo <code>.bak</code> antes de escribir.';
+  const notas = [];
+  if (d.tipo === 'estatico') {
+    notas.push(`carpeta ${d.ruta} con un index.html de partida`);
+    notas.push('se verá en 8793/' + d.id + '/' + ' (apps-hub)');
+  } else if (d.tipo === 'servicio') {
+    notas.push(`puerto ${d.puerto}`);
+    notas.push(`carpeta ${d.ruta}`);
+    notas.push(`contenedor «${d.id}»`);
+  } else {
+    notas.push(`contenedor «${d.contenedor}»`);
+  }
+  notas.push('se respaldan catálogo y agente con sufijo .bak antes de escribir');
+  $('#alta-nota').innerHTML = 'Comprobado aquí: ' + esc(notas.join(' · ')) + '.';
 }
+
+document.addEventListener('input', (ev) => {
+  if (!ev.target.closest('#f-alta')) return;
+  if (ev.target.id === 'alta-id') altaEdit.id = true;
+  if (ev.target.id === 'alta-puerto') altaEdit.puerto = true;
+  if (ev.target.id === 'alta-ruta') altaEdit.ruta = true;
+  actualizarAlta();
+});
+
+document.addEventListener('click', (ev) => {
+  const tp = ev.target.closest('[data-tipo-app]');
+  if (!tp) return;
+  altaTipo = tp.dataset.tipoApp;
+  document.querySelectorAll('#alta-tipos .tipo').forEach((b) => b.classList.toggle('on', b === tp));
+  altaEdit.puerto = false;
+  altaEdit.ruta = false;
+  $('#alta-puerto').value = '';
+  $('#alta-ruta').value = '';
+  actualizarAlta();
+});
 
 document.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-alta]')) { generarAlta(); return; }
@@ -1118,3 +1280,115 @@ refrescarAcciones();
 setInterval(cargar, 15000);
 setInterval(refrescarAcciones, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescarAcciones(); });
+// ---------- Copias, Acceso y Ajustes ----------
+function pintarCopias() {
+  const caja = $('#caja-copias');
+  if (!caja) return;
+  const r = estado.registro;
+  if (!r) { caja.innerHTML = '<div class="pend">Leyendo las copias…</div>'; return; }
+  const copias = (r.acciones || []).filter((a) => a.verbo === 'backup');
+  if (!copias.length) {
+    caja.innerHTML = '<div class="pend">Sin copias en los últimos 7 días. La copia diaria corre a las 04:05 y se activa con el módulo de copias.</div>';
+    return;
+  }
+  caja.innerHTML = `<h3>Últimas copias <span>${copias.length} en 7 días</span></h3>
+    <div class="reg-lista">${copias.slice(0, 40).map((c) => {
+      const mal = c.resultado !== 'ok';
+      return `<div class="reg-fila ${mal ? 'mal' : ''}"><time>${esc(HORA(c.ts))}</time>
+        <div><b>${esc(c.app || '—')}</b> <span class="det">${esc(c.detalle || (mal ? 'error' : 'hecha'))}</span></div>
+        <span class="origen">${esc(c.origen === 'temporizador' ? 'temporizador' : origenLegible(c.origen))}</span></div>`;
+    }).join('')}</div>`;
+}
+
+function pintarAcceso() {
+  const caja = $('#acceso-datos');
+  if (!caja) return;
+  const d = estado.datos;
+  const host = location.host || '';
+  caja.innerHTML = `<h3>Este panel</h3>
+    <div class="fila"><div><div class="nom">Dirección</div><div class="sub">la que responde ahora mismo</div></div><div class="fin">${esc(host)}</div></div>
+    <div class="fila"><div><div class="nom">Servidor</div><div class="sub">${esc(d?.servidor?.nombre || '—')}</div></div><div class="fin">${esc(d?.servidor?.ip || '—')}</div></div>
+    <div class="fila"><div><div class="nom">Certificado</div><div class="sub">lo pone el túnel; no hace falta comprar dominio</div></div><div class="fin">automático</div></div>
+    <div class="fila"><div><div class="nom">Puertos públicos</div><div class="sub">el panel no abre ninguno: se llega por el túnel</div></div><div class="fin">—</div></div>`;
+}
+
+function pintarAjustes() {
+  const caja = $('#ajustes-caja');
+  if (!caja) return;
+  const r = estado.registro;
+  caja.innerHTML = `<h3>Panel y agente</h3>
+    <div class="fila"><div><div class="nom">Versión del panel</div><div class="sub">interfaz</div></div><div class="fin">${esc(PANEL_VERSION)}</div></div>
+    <div class="fila"><div><div class="nom">Agente del host</div><div class="sub">verbos cerrados, firmado</div></div><div class="fin">${estado.vAgente ? 'v' + esc(estado.vAgente) : '—'}</div></div>
+    <div class="fila"><div><div class="nom">Sondeo</div><div class="sub">solo para el estado de las tarjetas</div></div><div class="fin">${r && r.sondeoMs ? Math.round(r.sondeoMs / 1000) + ' s' : '60 s'}</div></div>
+    <div class="fila"><div><div class="nom">Retención del registro</div><div class="sub">acciones y sucesos</div></div><div class="fin">7 días</div></div>
+    <div class="fila"><div><div class="nom">Herramientas del sistema</div><div class="sub">/etc, systemd y cortafuegos</div></div><div class="fin">fuera del panel</div></div>`;
+}
+
+// ---------- Guía de la interfaz ----------
+// Recorrido breve por las zonas del panel. Se abre con «¿Cómo va esto?».
+const GUIA = [
+  { vista: 'resumen', sel: '#kpis', t: 'Resumen',
+    d: 'Al entrar ves el estado general del servidor: cuántas aplicaciones declaradas responden y, debajo, los recursos medidos en el host: CPU, memoria, disco y tiempo encendido. Las barras pasan a ámbar por encima del 70 % y a rojo por encima del 80 %.' },
+  { vista: 'resumen', sel: '#avisos', t: 'Avisos',
+    d: 'Cuando una aplicación deja de responder o una copia falla, aparece aquí con su motivo y su hora. Si no hay nada pendiente, la zona queda vacía a propósito.' },
+  { vista: 'aplicaciones', sel: '#filtros', t: 'Aplicaciones',
+    d: 'Cada tarjeta corresponde a una aplicación declarada en el catálogo: su categoría, su puerto y la latencia real de la última comprobación. «Abrir» lleva a la aplicación; «Detalle» muestra su historial; «Acción» permite operarla si el agente del host la conoce. Desde aquí se da de alta una aplicación nueva.' },
+  { vista: 'contenedores', sel: '#lista-contenedores', t: 'Contenedores',
+    d: 'La lista real de contenedores del host, con su clasificación: dónde vive el estado, si publica en todas las interfaces, si tiene límites de recursos y si cumple la política de laboratorio. Los contenedores protegidos se muestran sin acciones.' },
+  { vista: 'enlaces', sel: '#enlaces', t: 'Enlaces',
+    d: 'Los accesos que se abren a diario: los cursos y los tableros propios, en un solo sitio. Es personalización: un panel recién instalado no trae esta vista.' },
+  { vista: 'ajustes', sub: 'copias', sel: '#caja-copias', t: 'Ajustes · Copias',
+    d: 'La copia diaria de las rutas declaradas, a las 04:05 y con retención de siete días. La foto completa de un contenedor es otra cosa: se guarda solo cuando se pide, porque puede ocupar varios gigabytes.' },
+  { vista: 'ajustes', sub: 'registro', sel: '#caja-registro-lista', t: 'Ajustes · Registro',
+    d: 'Dos listas: Acciones reúne lo que se pidió desde el panel y Sucesos lo que ocurrió por sí solo —una caída con su causa, una vuelta con su duración—. Se conservan siete días. El sondeo no se escribe aquí: solo actualiza el estado.' },
+  { vista: 'ajustes', sub: 'acceso', sel: '#acceso-datos', t: 'Ajustes · Acceso',
+    d: 'Cómo se llega al panel sin dominio ni puertos abiertos: la dirección del túnel, el servidor y el certificado. Tailscale es un proveedor; la vista admite Cloudflare Tunnel, WireGuard, ZeroTier, frp o un túnel SSH inverso.' },
+  { vista: 'ajustes', sub: 'panel', sel: '#ajustes-caja', t: 'Ajustes · Panel',
+    d: 'Versión del panel, versión del agente, frecuencia de sondeo y retención del registro. El sistema, systemd y el cortafuegos no se tocan desde aquí: eso se hace con un comando, no con un botón.' },
+  { vista: 'acerca', sel: '#acerca', t: 'Acerca de TKPanel',
+    d: 'Cómo está montado: el panel firma cada orden y el agente del host, con verbos cerrados, la ejecuta sobre Docker a través de un proxy con lista blanca. Aquí están también los límites de esta versión.' }
+];
+
+let guiaPaso = -1;
+let guiaCaja = null;
+
+function guiaCerrar() {
+  guiaPaso = -1;
+  if (guiaCaja) guiaCaja.remove();
+  guiaCaja = null;
+  document.querySelectorAll('.guia-foco').forEach((el) => el.classList.remove('guia-foco'));
+}
+
+function guiaIr(n) {
+  if (n < 0 || n >= GUIA.length) { guiaCerrar(); return; }
+  guiaPaso = n;
+  const p = GUIA[n];
+  const tab = document.querySelector(`[data-vista="${p.vista}"]`);
+  if (tab && !tab.classList.contains('on')) tab.click();
+  if (p.sub) abrirSubAjustes(p.sub);
+  if (!guiaCaja) {
+    guiaCaja = document.createElement('div');
+    guiaCaja.className = 'guia-caja';
+    guiaCaja.innerHTML = `<div class="g-cab"><span id="guia-n"></span><button id="guia-x" aria-label="Cerrar">✕</button></div>
+      <b id="guia-t"></b><p id="guia-d"></p>
+      <div class="g-botones"><button id="guia-ant">← Anterior</button><button id="guia-sig" class="pri">Siguiente →</button></div>`;
+    document.body.appendChild(guiaCaja);
+    guiaCaja.querySelector('#guia-x').onclick = guiaCerrar;
+    guiaCaja.querySelector('#guia-ant').onclick = () => guiaIr(guiaPaso - 1);
+    guiaCaja.querySelector('#guia-sig').onclick = () => guiaIr(guiaPaso + 1);
+  }
+  guiaCaja.querySelector('#guia-n').textContent = `Paso ${n + 1} de ${GUIA.length}`;
+  guiaCaja.querySelector('#guia-t').textContent = p.t;
+  guiaCaja.querySelector('#guia-d').textContent = p.d;
+  guiaCaja.querySelector('#guia-ant').disabled = n === 0;
+  guiaCaja.querySelector('#guia-sig').textContent = n === GUIA.length - 1 ? 'Terminar' : 'Siguiente →';
+  document.querySelectorAll('.guia-foco').forEach((el) => el.classList.remove('guia-foco'));
+  setTimeout(() => {
+    const el = document.querySelector(p.sel);
+    if (el) { el.classList.add('guia-foco'); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }, 60);
+}
+
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('#guia')) guiaIr(0);
+});

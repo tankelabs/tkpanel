@@ -6,7 +6,6 @@ const VISTAS = [
 
 const CONTENEDORES = {
   pelado: [
-    { n: 'hermes-agent', img: 'nousresearch/hermes-agent', est: 'running', det: 'Up 3 minutos', tags: ['protegido'], prot: true },
     { n: 'tkpanel-dockerproxy', img: 'tecnativa/docker-socket-proxy', est: 'running', det: 'Up 3 minutos', tags: ['protegido'], prot: true }
   ],
   modulos: [
@@ -60,13 +59,14 @@ const MODULOS = [
   { id: 'trail', n: 'Trail', d: 'Guía por pasos: cada pieza que instalas queda como casilla hecha.', tipo: 'integración' },
   { id: 'copias', n: 'Copias automáticas', d: 'Copia diaria de las rutas declaradas, con retención.', tipo: 'módulo' },
   { id: 'cursos', n: 'Cursos', d: 'Tus cursos con su avance. Solo tiene sentido si los publicas.', tipo: 'personalización' },
-  { id: 'lab', n: 'Laboratorio', d: 'Contenedores de práctica aislados para seguridad.', tipo: 'módulo' }
+  { id: 'lab', n: 'Laboratorio', d: 'Contenedores de práctica aislados para seguridad.', tipo: 'módulo' },
+  { id: 'mcp', n: 'Conexiones MCP', d: 'Conecta un asistente (Hermes, Claude, otro) por stdio o HTTP, con permisos por conexión.', tipo: 'integración' }
 ];
 
 const ESTADO_MODULO = {
-  pelado: { catalogo: false, trail: false, copias: false, cursos: false, lab: false },
-  modulos: { catalogo: true, trail: true, copias: true, cursos: false, lab: false },
-  mio: { catalogo: true, trail: true, copias: true, cursos: true, lab: true }
+  pelado: { catalogo: false, trail: false, copias: false, cursos: false, lab: false, mcp: false },
+  modulos: { catalogo: true, trail: true, copias: true, cursos: false, lab: false, mcp: true },
+  mio: { catalogo: true, trail: true, copias: true, cursos: true, lab: true, mcp: true }
 };
 
 let modo = 'pelado';
@@ -81,7 +81,7 @@ function kpi(k, v, pct, clase = '') {
 }
 
 const METRICAS = {
-  pelado: { cpu: '3 %', ram: '18 %', disco: '9 %', up: '3 min', cont: '2 arriba', copias: 'sin copias' },
+  pelado: { cpu: '3 %', ram: '18 %', disco: '9 %', up: '3 min', cont: '1 arriba', copias: 'sin copias' },
   modulos: { cpu: '6 %', ram: '34 %', disco: '21 %', up: '2 días', cont: '5 arriba', copias: 'hace 6 h' },
   mio: { cpu: '8 %', ram: '54 %', disco: '35 %', up: '16 días', cont: '7 arriba · 2 abajo', copias: 'hace 2 h' }
 };
@@ -227,3 +227,68 @@ document.addEventListener('click', (ev) => {
 });
 
 pintar();
+
+// ---------- Guía interactiva ----------
+// Recorre las siete vistas explicando para qué sirve cada una.
+const GUIA = [
+  { modo: 'pelado', vista: 'resumen', sel: '#tabs', t: 'Las siete vistas', d: 'Este es el esqueleto: todo lo que ves aquí cabe en un móvil y funciona sin dominio. Son siete y ninguna sobra. Solo trae el proxy de Docker: sin él el panel no vería ni un contenedor.' },
+  { modo: 'pelado', vista: 'resumen', sel: '#vista .kpis', t: 'Resumen', d: 'Lo primero que ves al entrar: CPU, memoria, disco y encendido, y debajo el estado de lo que tengas.' },
+  { modo: 'pelado', vista: 'resumen', sel: '#vista', t: 'Qué falta', d: 'Recién instalado no hay nada que administrar: la vista te dice qué instalar y con qué comando. El panel sugiere, no instala.' },
+  { modo: 'modulos', vista: 'resumen', sel: '#vista', t: 'Con módulos', d: 'Con el catálogo y las copias aparecen más cosas: las tarjetas de apps, los contenedores y las copias.' },
+  { modo: 'modulos', vista: 'contenedores', sel: '#vista', t: 'Contenedores', d: 'La lista real del host, con su clasificación: dónde vive el dato, si es público, si tiene límites, si es laboratorio.' },
+  { modo: 'mio', vista: 'contenedores', sel: '#vista', t: 'Tus contenedores', d: 'Así se ve tu servidor de verdad: los tuyos, los del laboratorio y los protegidos, cada uno con sus etiquetas.' },
+  { modo: 'mio', vista: 'aplicaciones', sel: '#vista', t: 'Aplicaciones', d: 'Las tarjetas: cada app con su negocio, su puerto y su latencia. Abrir, Detalle y Acción viven en cada tarjeta.' },
+  { modo: 'mio', vista: 'copias', sel: '#vista', t: 'Copias', d: 'La copia diaria de las rutas declaradas, con retención de 7 días. La foto completa de un contenedor es aparte y solo si la pides.' },
+  { modo: 'mio', vista: 'registro', sel: '#vista', t: 'Registro', d: 'Dos listas: lo que pediste tú (acciones) y lo que pasó solo (sucesos), con motivo y causa. El sondeo no se escribe aquí.' },
+  { modo: 'mio', vista: 'acceso', sel: '#vista', t: 'Acceso', d: 'Cómo entras sin abrir puertos: túnel, IP, certificado. Tailscale es el que usas, pero la vista lista todos los proveedores.' },
+  { modo: 'mio', vista: 'ajustes', sel: '#vista', t: 'Ajustes', d: 'Solo lo del panel: agente, sondeo, retención. El sistema, systemd y el cortafuegos no se tocan desde aquí.' },
+  { modo: 'mio', vista: 'resumen', sel: '#modulos', t: 'Módulos', d: 'Lo que va encima del esqueleto: catálogo, copias, Trail, laboratorio, conexiones MCP y tu personalización. Todos se pueden quitar sin tocar el resto.' },
+  { modo: 'pelado', vista: 'resumen', sel: '#modulos', t: 'Conexiones MCP', d: 'Aquí se instala el asistente: Hermes, Claude u otro, por stdio o por HTTP, con permisos por conexión. No viene en el esqueleto porque cada uno usa el que quiere.' }
+];
+
+let pasoGuia = -1;
+let cajaGuia = null;
+
+function guiaSalir() {
+  pasoGuia = -1;
+  if (cajaGuia) cajaGuia.remove();
+  cajaGuia = null;
+  document.querySelectorAll('.guia-foco').forEach((el) => el.classList.remove('guia-foco'));
+}
+
+function guiaIr(n) {
+  if (n < 0) { guiaSalir(); return; }
+  if (n >= GUIA.length) { guiaSalir(); return; }
+  pasoGuia = n;
+  const p = GUIA[n];
+  modo = p.modo;
+  vista = p.vista;
+  document.querySelectorAll('[data-modo]').forEach((b) => b.classList.toggle('on', b.dataset.modo === modo));
+  pintar();
+  if (!cajaGuia) {
+    cajaGuia = document.createElement('div');
+    cajaGuia.className = 'guia-caja';
+    cajaGuia.innerHTML = `<div class="g-cab"><span id="guia-n"></span><button id="guia-x">✕</button></div>
+      <b id="guia-t"></b><p id="guia-d"></p>
+      <div class="g-botones"><button id="guia-ant">← Anterior</button><button id="guia-sig" class="pri">Siguiente →</button></div>`;
+    document.body.appendChild(cajaGuia);
+    cajaGuia.querySelector('#guia-x').onclick = guiaSalir;
+    cajaGuia.querySelector('#guia-ant').onclick = () => guiaIr(pasoGuia - 1);
+    cajaGuia.querySelector('#guia-sig').onclick = () => guiaIr(pasoGuia + 1);
+  }
+  cajaGuia.querySelector('#guia-n').textContent = `Paso ${n + 1} de ${GUIA.length}`;
+  cajaGuia.querySelector('#guia-t').textContent = p.t;
+  cajaGuia.querySelector('#guia-d').textContent = p.d;
+  cajaGuia.querySelector('#guia-ant').disabled = n === 0;
+  cajaGuia.querySelector('#guia-sig').textContent = n === GUIA.length - 1 ? 'Terminar' : 'Siguiente →';
+  document.querySelectorAll('.guia-foco').forEach((el) => el.classList.remove('guia-foco'));
+  const objetivo = document.querySelector(p.sel);
+  if (objetivo) {
+    objetivo.classList.add('guia-foco');
+    objetivo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+document.addEventListener('click', (ev) => {
+  if (ev.target.id === 'guia') guiaIr(0);
+});

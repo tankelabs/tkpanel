@@ -138,13 +138,19 @@ h1{font-size:19px;font-weight:620;letter-spacing:-.3px;margin:18px 0 3px}
   .host{display:none}
   h1{font-size:17px}
 }
-/* acento por negocio (sin estilos en línea: la CSP los bloquea) */
-.app[data-negocio="privado"]{--ac:#8b7fd4}
-.app[data-negocio="proyectos"]{--ac:#3ddc97}
-.app[data-negocio="bodega"]{--ac:#f0b954}
-.app[data-negocio="producto"]{--ac:#4fb6c4}
-.app[data-negocio="ventas"]{--ac:#6b8cff}
-.app[data-negocio="referencia"]{--ac:#8fa79b}
+/* acento por categoría (sin estilos en línea: la CSP los bloquea).
+   Se conservan los selectores data-negocio para tarjetas de versiones anteriores. */
+.app[data-categoria="privado"],.app[data-negocio="privado"]{--ac:#8b7fd4}
+.app[data-categoria="proyectos"],.app[data-negocio="proyectos"]{--ac:#3ddc97}
+.app[data-categoria="bodega"],.app[data-negocio="bodega"]{--ac:#f0b954}
+.app[data-categoria="producto"],.app[data-negocio="producto"]{--ac:#4fb6c4}
+.app[data-categoria="ventas"],.app[data-negocio="ventas"]{--ac:#6b8cff}
+.app[data-categoria="referencia"],.app[data-negocio="referencia"]{--ac:#8fa79b}
+.app[data-categoria="negocio"],.app[data-negocio="negocio"]{--ac:#35c98a}
+.app[data-categoria="personal"]{--ac:#8fa79b}
+.app[data-categoria="contenido"]{--ac:#4fb6c4}
+.app[data-categoria="contenedor"]{--ac:#7d8ea3}
+.app[data-categoria="otro"]{--ac:#8b7fd4}
 
 .btn.mini{flex:0 0 auto;padding:5px 12px}
 .mt{margin-top:14px}
@@ -320,3 +326,59 @@ align-items:baseline;gap:8px;padding:6px 0;font-size:12px;color:var(--txt);font-
 .reg-nota{font-size:10.5px;color:var(--dim2);margin:4px 0 6px;line-height:1.5}
 .reg-fila.auto b{color:var(--dim);font-weight:500}
 .reg-fila .veces{font:11px var(--mono);color:var(--dim2);margin-left:4px}
+
+/* Guía de la interfaz */
+.guia-foco{outline:2px solid var(--ok,#3ddc97);outline-offset:5px;border-radius:12px;transition:outline .2s}
+.guia-caja{position:fixed;left:10px;right:10px;bottom:10px;z-index:60;background:#0f1a16;border:1px solid #2c6a4c;
+border-radius:14px;padding:14px 15px 12px;box-shadow:0 12px 40px rgba(0,0,0,.55);max-width:520px;margin:0 auto;color:#dceae3}
+.guia-caja .g-cab{display:flex;justify-content:space-between;align-items:center;font:10.5px var(--mono,monospace);color:#7fa594;margin-bottom:4px}
+.guia-caja .g-cab button{background:none;border:0;color:#7fa594;font-size:14px;cursor:pointer}
+.guia-caja b{font-size:14px}
+.guia-caja p{font-size:12.5px;line-height:1.55;color:#a9c4b8;margin:6px 0 12px}
+.guia-caja .g-botones{display:flex;gap:8px}
+.guia-caja .g-botones button{flex:1;background:#16241e;border:1px solid #24453a;color:#cfe6da;border-radius:10px;padding:9px;font-size:12.5px;cursor:pointer}
+.guia-caja .g-botones button.pri{background:#1f5c40;border-color:#2f7e57;color:#e6fff2;font-weight:600}
+.guia-caja .g-botones button:disabled{opacity:.4}
+
+/* Siete vistas: pestañas con desplazamiento horizontal y filas de ajustes */
+.nav{overflow-x:auto;max-width:100%;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav button{white-space:nowrap;flex:0 0 auto}
+#ajustes-caja .fila,#acceso-datos .fila{display:grid;grid-template-columns:1fr auto;gap:10px;
+align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}
+#ajustes-caja .fila:last-child,#acceso-datos .fila:last-child{border-bottom:0}
+#ajustes-caja .nom,#acceso-datos .nom{font-size:12.5px;color:var(--txt)}
+#ajustes-caja .sub,#acceso-datos .sub{font-size:11px;color:var(--dim)}
+#ajustes-caja .fin,#acceso-datos .fin{font:11px var(--mono);color:var(--dim2);text-align:right}
+
+/* En móvil las siete pestañas pasan a dos filas en vez de esconderse al deslizar */
+@media (max-width:760px){
+  .nav{flex-wrap:wrap;row-gap:2px;overflow:visible}
+  .nav button{padding:6px 10px;font-size:12.5px}
+}
+
+/* Resumen a dos columnas en pantalla ancha, una en móvil */
+.resumen-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;margin-top:14px}
+@media (max-width:900px){.resumen-cols{grid-template-columns:1fr}}
+
+/* Creador de apps: tipos, avanzado y desplegables legibles */
+select{color-scheme:dark}
+select option{color:#0e1a15;background:#e9f2ee}
+.tipos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 12px}
+.tipo{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;padding:10px 11px;
+border-radius:11px;border:1px solid var(--line2,#24453a);background:#101c17;color:#cfe6da;font-size:12.5px;
+font-weight:600;cursor:pointer}
+.tipo small{font-weight:400;font-size:10.5px;color:#7fa594;line-height:1.3}
+.tipo.on{border-color:#2f7e57;background:#153227;color:#e6fff2}
+@media (max-width:520px){.tipos{grid-template-columns:1fr}}
+.avanzado{margin:10px 0 4px;font-size:11.5px;color:var(--dim,#8aa)}
+.avanzado>summary{cursor:pointer;color:var(--dim2,#7fa594);font-size:11px}
+.avanzado label{margin-top:8px}
+
+/* hidden manda siempre (el navegador lo respeta salvo que una regla fije display) */
+[hidden]{display:none!important}
+@media (max-width:520px){
+  .tipos{grid-template-columns:1fr 1fr 1fr;gap:6px}
+  .tipo{padding:8px 9px;font-size:11.5px}
+  .tipo small{font-size:9.5px}
+}

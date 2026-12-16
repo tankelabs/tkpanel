@@ -78,3 +78,21 @@ color:var(--dim);margin-top:4px;text-align:center}
 .sug .fila{padding:9px 0}
 .cmd{font:10.5px var(--mono);color:var(--dim);background:#0a1210;border:1px solid var(--line);
 border-radius:8px;padding:8px 10px;margin-top:6px;overflow-x:auto;white-space:nowrap}
+
+/* Guía interactiva */
+.guia-btn{margin-top:12px;background:#1c3a2c;border:1px solid #2f6e4e;color:#9fe3bf;
+border-radius:999px;padding:9px 16px;font-size:12.5px;font-weight:600;cursor:pointer}
+.guia-foco{outline:2px solid #35d07f;outline-offset:5px;border-radius:12px;transition:outline .2s}
+.guia-caja{position:fixed;left:10px;right:10px;bottom:10px;z-index:50;background:#0e1a16;
+border:1px solid #2f6e4e;border-radius:14px;padding:14px 15px 12px;box-shadow:0 12px 40px rgba(0,0,0,.55);
+max-width:520px;margin:0 auto}
+.guia-caja .g-cab{display:flex;justify-content:space-between;align-items:center;font:10.5px var(--mono,#8aa);
+color:#7fa594;margin-bottom:4px}
+.guia-caja .g-cab button{background:none;border:0;color:#7fa594;font-size:14px;cursor:pointer}
+.guia-caja b{font-size:14px;color:#e8f3ee}
+.guia-caja p{font-size:12.5px;line-height:1.55;color:#a9c4b8;margin:6px 0 12px}
+.guia-caja .g-botones{display:flex;gap:8px}
+.guia-caja .g-botones button{flex:1;background:#16241e;border:1px solid #24453a;color:#cfe6da;
+border-radius:10px;padding:9px;font-size:12.5px;cursor:pointer}
+.guia-caja .g-botones button.pri{background:#1f5c40;border-color:#2f7e57;color:#e6fff2;font-weight:600}
+.guia-caja .g-botones button:disabled{opacity:.4}
